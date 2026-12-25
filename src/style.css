@@ -872,3 +872,37 @@ body.busy #controls button {
 #invite:empty {
   display: none;
 }
+
+/* ---------- Bewertung der Wahlmöglichkeiten (Solo) ---------- */
+
+.num em,
+.opt em {
+  font-family: var(--sans);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.num em {
+  display: block;
+  margin-top: 1px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+.num:has(em) {
+  line-height: 1;
+}
+
+.opt em {
+  margin-left: 4px;
+  font-size: 0.9rem;
+}
+
+.num.best,
+.opt.best {
+  background: rgba(201, 164, 92, 0.38);
+  border-color: var(--gold-hi);
+  box-shadow: 0 0 0 1px var(--gold-hi), 0 0 14px rgba(236, 217, 166, 0.35);
+}

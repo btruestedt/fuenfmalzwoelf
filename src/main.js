@@ -1,5 +1,6 @@
 import './style.css';
 import * as G from './game.js';
+import { rateHits, rateNumber } from './hints.js';
 import { DiceView } from './dice3d.js';
 import * as sound from './sound.js';
 import { enableShake, setShakeHandler } from './shake.js';
@@ -43,6 +44,7 @@ const app = {
   pending: null, // zuletzt gesendete, noch nicht bestätigte Aktion
   viewPid: null, // angetippter Spieler, dessen Blatt gezeigt wird
   shake: false,
+  hints: store.get('hints') === '1', // Solo: Wahlmöglichkeiten mit Punkten bewerten
   overview: false, // Spiele-Übersicht eingeblendet
 };
 if (app.name === 'Spieler') app.name = ''; // ältere Versionen speicherten den Platzhalter mit
@@ -484,6 +486,24 @@ function renderGame(s) {
   }
 }
 
+/**
+ * Solo-Modus: Bewertung der angebotenen Wahlmöglichkeiten.
+ * Liefert je Möglichkeit { cls, html } und die Fußzeile zum Ein- und Ausschalten.
+ */
+function hintsFor(s, rateOption) {
+  const none = { of: () => ({ cls: '', html: '' }), foot: '' };
+  if (s.players.length !== 1) return none;
+  const toggle = (label) => `<button class="link" data-act="hints">${label}</button>`;
+  if (!app.hints) return { ...none, foot: toggle('Bewertung anzeigen') };
+  const text = (r) => (r === Infinity ? 'Sieg' : (Math.round(r * 10) / 10 || 0).toFixed(1).replace('.', ',').replace('-', '−'));
+  const labels = s.turn.options.map(rateOption).map((r) => ({ r, t: text(r) }));
+  const top = labels.reduce((a, b) => (b.r > a.r ? b : a)).t; // gleich angezeigte Werte sind gleich gut
+  return {
+    of: (i) => ({ cls: labels[i].t === top ? 'best' : '', html: `<em>${labels[i].t}</em>` }),
+    foot: `<p class="sub">Punkte: höher bringt dich schneller zum Sieg · ${toggle('ausblenden')}</p>`,
+  };
+}
+
 function controlsHTML(s) {
   const main = turnControlsHTML(s);
   const waiting = s.waiting || [];
@@ -605,20 +625,30 @@ function turnControlsHTML(s) {
   }
   if (t.step === 'chooseNumber') {
     if (!me) return `${info}<p class="status">${who} wählt eine Zahl …</p>`;
+    const values = G.activeDice(t).map((d) => d.v);
+    const hints = hintsFor(s, (o) => rateNumber(cur.sheet, o.n, values));
     const btns = t.options
-      .map((o) => `<button class="num" data-act="num" data-n="${o.n}">${o.n}<small>×${o.hits}</small></button>`)
+      .map((o, i) => {
+        const h = hints.of(i);
+        return `<button class="num ${h.cls}" data-act="num" data-n="${o.n}">${o.n}${h.html}<small>×${o.hits}</small></button>`;
+      })
       .join('');
-    return `${info}<p class="status">Welche Zahl sammeln?</p><div class="choices">${btns}</div>`;
+    return `${info}<p class="status">Welche Zahl sammeln?</p><div class="choices">${btns}</div>${hints.foot}`;
   }
   if (t.step === 'chooseHits') {
     if (!me) return `${info}<p class="status">${who} wählt die Würfel …</p>`;
+    const values = G.activeDice(t).map((d) => d.v);
+    const hints = hintsFor(s, (o) =>
+      rateHits(cur.sheet, t.target, o.groups.length, values, o.groups.flat().map((id) => t.dice[id].v)),
+    );
     const btns = t.options
       .map((o, i) => {
+        const h = hints.of(i);
         const groups = o.groups.map((ids) => ids.map((id) => miniDie(t.dice[id].v)).join('+')).join(' &nbsp; ');
-        return `<button class="opt" data-act="hits" data-i="${i}">${groups}</button>`;
+        return `<button class="opt ${h.cls}" data-act="hits" data-i="${i}">${groups}${h.html}</button>`;
       })
       .join('');
-    return `${info}<p class="status">Mehr Treffer als nötig – welche Würfel nehmen?</p><div class="choices">${btns}</div>`;
+    return `${info}<p class="status">Mehr Treffer als nötig – welche Würfel nehmen?</p><div class="choices">${btns}</div>${hints.foot}`;
   }
   return '';
 }
@@ -689,6 +719,11 @@ const actions = {
     render();
   },
   update: applyUpdate,
+  hints() {
+    app.hints = !app.hints;
+    store.set('hints', app.hints ? '1' : '0');
+    render();
+  },
   overview() {
     app.overview = !app.overview;
     render();

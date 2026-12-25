@@ -406,13 +406,11 @@ export class DiceView {
       die.where = 'tray';
       this.moveTo(die, to, faceUpQuat(d.v), TRAY_SCALE, animate);
     });
-    let slot = 0;
-    for (const d of turn.dice) {
-      if (d.taken || d.v == null) continue;
-      const die = this.dice[d.id];
-      if (die.where === 'table' && die.v === d.v) continue;
-      // Lage unbekannt (z. B. nach Wiederverbinden): ordentlich in die Tischmitte legen.
-      this.place(die, slot++, d.v);
+    // Lage unbekannt (z. B. nach Wiederverbinden): alle freien Würfel ordentlich in die Tischmitte
+    // legen. Immer alle zusammen, sonst könnte einer auf einem schon liegenden landen.
+    const free = turn.dice.filter((d) => !d.taken && d.v != null);
+    if (free.some((d) => this.dice[d.id].where !== 'table' || this.dice[d.id].v !== d.v)) {
+      free.forEach((d, slot) => this.place(this.dice[d.id], slot, d.v));
     }
     this.dirty = true;
   }

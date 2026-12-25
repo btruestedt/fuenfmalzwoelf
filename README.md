@@ -22,6 +22,14 @@ Runden: Mitgezählt wird, wie oft jeder Spieler an der Reihe war. Am Spielende s
 der Gewinner fertig war und in welcher eigenen Runde jemand die 12 voll hatte. Die Spiele-Übersicht (Tipp
 auf den Zähler „3/20“ oder am Spielende) zeigt das für alle Spiele der Folge.
 
+## Bewertung im Solo-Spiel
+
+Wer allein spielt, kann bei jeder Wahl „Bewertung anzeigen“ einschalten. Jede Möglichkeit bekommt dann eine
+Punktzahl, die beste ist hervorgehoben. Die Formel steht in `src/hints.js`: Treffer × Wert der Zahl, plus Chance
+auf weitere Treffer mit den Restwürfeln, plus Zuschlag für aufgebrauchte Würfel, minus Abzug für früh voll gemachte
+Zahlen; verwertbare Reste zählen mit. Etwa 10 Punkte entsprechen einer Runde. Wer immer der höchsten Punktzahl
+folgt, braucht im Schnitt 22,0 Runden (beste berechnete Strategie: 21,9).
+
 ## Später dazukommen
 
 Bis zu acht Spieler. Wer beim Startwurf oder in der ersten Runde dazukommt, spielt sofort mit („Mitspielen“),
@@ -62,6 +70,7 @@ npm test
 | Datei | Aufgabe |
 |---|---|
 | `src/game.js` | Spielregeln, reiner JSON-Zustand, ohne DOM und Netzwerk |
+| `src/hints.js` | Bewertung der Wahlmöglichkeiten im Solo-Spiel |
 | `src/dice3d.js` | Three.js-Szene und Physik (cannon-es); der Wurf wird vorab simuliert und auf das feststehende Ergebnis „umetikettiert“ |
 | `src/sound.js` | Synthetisierte Klänge (Web Audio), keine Audiodateien |
 | `src/shake.js` | Schüttel-Erkennung (`devicemotion`, auf iOS mit Erlaubnis-Abfrage) |
