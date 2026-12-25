@@ -875,34 +875,95 @@ body.busy #controls button {
 
 /* ---------- Bewertung der Wahlmöglichkeiten (Solo) ---------- */
 
-.num em,
-.opt em {
+.rates,
+.legend {
+  --record: #ff9d85;
+}
+
+.rates {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.rates em {
+  padding: 2px 5px;
+  border-radius: 999px;
   font-family: var(--sans);
+  font-size: 0.74rem;
   font-style: normal;
-  font-variant-numeric: tabular-nums;
-}
-
-.num em {
-  display: block;
-  margin-top: 1px;
-  font-size: 0.72rem;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.rates .tempo {
+  color: var(--gold-hi);
+}
+
+.rates .record {
+  color: var(--record);
+}
+
+.rates .tempo.top {
+  background: var(--gold-hi);
+  color: #22180a;
+}
+
+.rates .record.top {
+  background: var(--record);
+  color: #2a0d06;
+}
+
+.num.rated {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 58px;
+  height: auto;
+  padding: 5px 4px 6px;
+  border-radius: 14px;
+  border-color: var(--line);
   line-height: 1;
-  opacity: 0.85;
 }
 
-.num:has(em) {
-  line-height: 1;
+.opt.rated {
+  border-color: var(--line);
 }
 
-.opt em {
-  margin-left: 4px;
-  font-size: 0.9rem;
-}
-
-.num.best,
-.opt.best {
-  background: rgba(201, 164, 92, 0.38);
+.rated.best-tempo {
   border-color: var(--gold-hi);
-  box-shadow: 0 0 0 1px var(--gold-hi), 0 0 14px rgba(236, 217, 166, 0.35);
+}
+
+.rated.best-record {
+  border-color: #ff9d85;
+}
+
+.rated.best-tempo.best-record {
+  border-color: var(--gold-hi);
+  box-shadow: 0 0 0 2px #ff9d85;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 14px;
+}
+
+.legend span::before {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--gold-hi);
+}
+
+.legend .record::before {
+  background: var(--record);
 }

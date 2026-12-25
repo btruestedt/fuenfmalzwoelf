@@ -1,15 +1,19 @@
-// Bewertung der Wahlmöglichkeiten für den Solo-Modus: Wie viel bringt eine Wahl auf dem Weg zum Sieg?
-// Die Gewichte stammen aus Simulationen; wer immer die höchste Punktzahl nimmt, braucht im Schnitt
-// rund 22,0 Runden, die beste berechnete Strategie etwa 21,9. Rund 10 Punkte entsprechen einer Runde.
+// Bewertung der Wahlmöglichkeiten für den Solo-Modus, nach zwei Zielen:
+//   TEMPO  – im Schnitt möglichst schnell fertig (Ø 21,9 Runden; 12 Runden in 1 von rund 4.200 Partien)
+//   RECORD – Rekordjagd: im Schnitt langsamer (Ø 22,4), aber öfter extrem schnell (1 von rund 3.500)
+// Die Gewichte sind in Simulationen für jede Zahl einzeln abgestimmt. Rund 10 Punkte entsprechen einer Runde.
 
 import { MAXN, NDICE, NEED } from './game.js';
 
-/** Wert eines Treffers je Zahl: Je seltener eine Zahl fällt, desto mehr spart ein Treffer. */
-export const HIT_VALUE = [0, 2, 1, 1, 1, 1, 1, 2, 2, 3, 4, 6, 12];
-const FULL_COST = 4; // eine volle Zahl bringt später keine Treffer mehr
-const FULL_COST_UNTIL = 10; // ... das ist egal, wenn insgesamt nur noch so viele Treffer fehlen
-const FREE_ROLL = 5; // alle Würfel verbraucht, neuer Wurf mit freier Wahl
-const SAME_ROLL = 3; // alle Würfel verbraucht, neuer Wurf auf dieselbe Zahl
+/**
+ * hit:  Wert eines Treffers je Zahl. Je seltener eine Zahl fällt, desto mehr spart ein Treffer; die 4 geht
+ *       auf mehr Arten als die 3 und ist deshalb weniger wert.
+ * full: Abzug, wenn eine Zahl voll wird, mal Trefferchance: Häufige Zahlen halten Züge am Leben.
+ * free: alle Würfel verbraucht, neuer Wurf mit freier Wahl. same: neuer Wurf auf dieselbe Zahl.
+ */
+export const TEMPO = { hit: [0, 1.8, 1.4, 1.3, 0.8, 0.7, 0.5, 1.7, 2.2, 3, 3.9, 6, 12], full: 5.2, free: 7, same: 3.4 };
+export const RECORD = { hit: [0, 2, 1.5, 1.4, 0.7, 0.9, 0.6, 1.8, 2.4, 3.2, 4.2, 5.6, 8], full: 5, free: 6.3, same: 3.6 };
+const FULL_COST_UNTIL = 10; // fehlen insgesamt nur noch so viele Treffer, kostet das Vollmachen nichts mehr
 
 /** Trefferarten je Zahl: [a, 0] = einzelner Würfel, [a, b] = Paar. */
 const TYPES = Array.from({ length: MAXN + 1 }, (_, n) => {
@@ -63,47 +67,51 @@ function eachTake(c, n, take, visit, i = 0) {
 /**
  * Punkte dafür, `take` Treffer auf n zu nehmen, wenn danach die Würfel `rest` übrig sind.
  * Wird n voll, zählt die beste direkt anschließende Wahl aus den Restwürfeln mit.
- * Infinity = Sieg. `full` = Abzug für volle Zahlen in diesem Griff.
+ * Infinity = Sieg. `w` = Gewichte der Strategie.
  */
-function rateTake(sheet, n, take, rest, full) {
+function rateTake(sheet, n, take, rest, w) {
   const k = countDice(rest);
   const done = sheet[n] + take >= NEED;
-  let score = take * HIT_VALUE[n];
+  let score = take * w.hit[n];
   if (!done) {
     if (k === 1 && n > 6) return score; // ein Würfel reicht nicht: Zug vorbei
-    return score + CHANCE[n][k || NDICE] * HIT_VALUE[n] + (k ? 0 : SAME_ROLL);
+    return score + CHANCE[n][k || NDICE] * w.hit[n] + (k ? 0 : w.same);
   }
   const next = sheet.slice();
   next[n] = NEED;
   if (next.slice(1).every((x) => x >= NEED)) return Infinity;
-  score -= full;
-  if (!k) return score + FREE_ROLL;
+  score -= w.full * CHANCE[n][NDICE];
+  if (!k) return score + w.free;
   let best = null;
   for (let m = 1; m <= MAXN; m++) {
-    const r = rate(next, m, rest, full);
+    const r = rate(next, m, rest, w);
     if (r != null && (best == null || r > best)) best = r;
   }
   return score + (best ?? 0);
 }
 
-function rate(sheet, n, counts, full) {
+function rate(sheet, n, counts, w) {
   if (sheet[n] >= NEED) return null;
   const take = Math.min(countHits(counts, n), NEED - sheet[n]);
   if (!take) return null;
   let best = -Infinity;
-  eachTake(counts, n, take, (rest) => (best = Math.max(best, rateTake(sheet, n, take, rest, full))));
+  eachTake(counts, n, take, (rest) => (best = Math.max(best, rateTake(sheet, n, take, rest, w))));
   return best;
 }
 
-const fullCost = (sheet) =>
-  sheet.slice(1).reduce((sum, x) => sum + Math.max(0, NEED - x), 0) > FULL_COST_UNTIL ? FULL_COST : 0;
+/** Gegen Ende entfällt der Abzug für volle Zahlen. */
+function weights(sheet, strategy) {
+  const missing = sheet.slice(1).reduce((sum, x) => sum + Math.max(0, NEED - x), 0);
+  return missing > FULL_COST_UNTIL ? strategy : { ...strategy, full: 0 };
+}
 
 /** Punkte für die Wahl der Zahl n mit den gewürfelten Augen `values` (null = nicht wählbar). */
-export const rateNumber = (sheet, n, values) => rate(sheet, n, toCounts(values), fullCost(sheet));
+export const rateNumber = (sheet, n, values, strategy = TEMPO) =>
+  rate(sheet, n, toCounts(values), weights(sheet, strategy));
 
 /** Punkte dafür, von den Augen `values` genau die Treffer `used` (Augen) als `take` × n zu nehmen. */
-export function rateHits(sheet, n, take, values, used) {
+export function rateHits(sheet, n, take, values, used, strategy = TEMPO) {
   const rest = toCounts(values);
   for (const v of used) rest[v]--;
-  return rateTake(sheet, n, take, rest, fullCost(sheet));
+  return rateTake(sheet, n, take, rest, weights(sheet, strategy));
 }

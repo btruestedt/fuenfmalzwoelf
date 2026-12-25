@@ -1,6 +1,6 @@
 import './style.css';
 import * as G from './game.js';
-import { rateHits, rateNumber } from './hints.js';
+import { RECORD, TEMPO, rateHits, rateNumber } from './hints.js';
 import { DiceView } from './dice3d.js';
 import * as sound from './sound.js';
 import { enableShake, setShakeHandler } from './shake.js';
@@ -486,21 +486,31 @@ function renderGame(s) {
   }
 }
 
+const ratingText = (r) =>
+  r === Infinity ? 'Sieg' : (Math.round(r * 10) / 10 || 0).toFixed(1).replace('.', ',').replace('-', '−');
+
 /**
- * Solo-Modus: Bewertung der angebotenen Wahlmöglichkeiten.
- * Liefert je Möglichkeit { cls, html } und die Fußzeile zum Ein- und Ausschalten.
+ * Solo-Modus: Bewertung der angebotenen Wahlmöglichkeiten nach beiden Zielen (Tempo und Rekordjagd).
+ * `rateOption(option, strategie)` liefert die Punkte. Ergebnis: je Möglichkeit { cls, html } und die Fußzeile.
  */
 function hintsFor(s, rateOption) {
   const none = { of: () => ({ cls: '', html: '' }), foot: '' };
   if (s.players.length !== 1) return none;
   const toggle = (label) => `<button class="link" data-act="hints">${label}</button>`;
   if (!app.hints) return { ...none, foot: toggle('Bewertung anzeigen') };
-  const text = (r) => (r === Infinity ? 'Sieg' : (Math.round(r * 10) / 10 || 0).toFixed(1).replace('.', ',').replace('-', '−'));
-  const labels = s.turn.options.map(rateOption).map((r) => ({ r, t: text(r) }));
-  const top = labels.reduce((a, b) => (b.r > a.r ? b : a)).t; // gleich angezeigte Werte sind gleich gut
+  const rated = [['tempo', TEMPO], ['record', RECORD]].map(([key, strategy]) => {
+    const values = s.turn.options.map((o) => rateOption(o, strategy));
+    // Verglichen wird, was angezeigt wird: Gleiche Zahlen gelten als gleich gut.
+    return { key, texts: values.map(ratingText), top: ratingText(Math.max(...values)) };
+  });
   return {
-    of: (i) => ({ cls: labels[i].t === top ? 'best' : '', html: `<em>${labels[i].t}</em>` }),
-    foot: `<p class="sub">Punkte: höher bringt dich schneller zum Sieg · ${toggle('ausblenden')}</p>`,
+    of: (i) => ({
+      cls: ['rated', ...rated.filter((r) => r.texts[i] === r.top).map((r) => `best-${r.key}`)].join(' '),
+      html: `<span class="rates">${rated
+        .map((r) => `<em class="${r.key} ${r.texts[i] === r.top ? 'top' : ''}">${r.texts[i]}</em>`)
+        .join('')}</span>`,
+    }),
+    foot: `<p class="sub legend"><span class="tempo">im Schnitt schnell</span><span class="record">Rekordjagd</span>${toggle('ausblenden')}</p>`,
   };
 }
 
@@ -626,7 +636,7 @@ function turnControlsHTML(s) {
   if (t.step === 'chooseNumber') {
     if (!me) return `${info}<p class="status">${who} wählt eine Zahl …</p>`;
     const values = G.activeDice(t).map((d) => d.v);
-    const hints = hintsFor(s, (o) => rateNumber(cur.sheet, o.n, values));
+    const hints = hintsFor(s, (o, w) => rateNumber(cur.sheet, o.n, values, w));
     const btns = t.options
       .map((o, i) => {
         const h = hints.of(i);
@@ -638,8 +648,8 @@ function turnControlsHTML(s) {
   if (t.step === 'chooseHits') {
     if (!me) return `${info}<p class="status">${who} wählt die Würfel …</p>`;
     const values = G.activeDice(t).map((d) => d.v);
-    const hints = hintsFor(s, (o) =>
-      rateHits(cur.sheet, t.target, o.groups.length, values, o.groups.flat().map((id) => t.dice[id].v)),
+    const hints = hintsFor(s, (o, w) =>
+      rateHits(cur.sheet, t.target, o.groups.length, values, o.groups.flat().map((id) => t.dice[id].v), w),
     );
     const btns = t.options
       .map((o, i) => {

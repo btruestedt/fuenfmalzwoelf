@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHANCE, rateHits, rateNumber } from '../src/hints.js';
+import { CHANCE, RECORD, TEMPO, rateHits, rateNumber } from '../src/hints.js';
 
 const sheet = (have = {}, rest = 0) => Array.from({ length: 13 }, (_, n) => (n ? have[n] ?? rest : 0));
+const { hit, full, free, same } = TEMPO;
 const near = (a, b) => assert.ok(Math.abs(a - b) < 0.01, `${a} statt ${b}`);
 
 test('Trefferwahrscheinlichkeiten sind exakt', () => {
@@ -15,18 +16,18 @@ test('Trefferwahrscheinlichkeiten sind exakt', () => {
 
 test('Seltene Zahlen und aufgebrauchte Würfel zählen mehr', () => {
   const v = [6, 6, 1, 1, 1, 4];
-  near(rateNumber(sheet(), 12, v), 12 + CHANCE[12][4] * 12);
+  near(rateNumber(sheet(), 12, v), hit[12] * (1 + CHANCE[12][4]));
   assert.ok(rateNumber(sheet(), 12, v) > rateNumber(sheet(), 1, v));
   const w = [1, 2, 3, 4, 5, 6];
-  near(rateNumber(sheet(), 7, w), 6 + 3 + CHANCE[7][6] * 2);
+  near(rateNumber(sheet(), 7, w), hit[7] * (3 + CHANCE[7][6]) + same);
   assert.ok(rateNumber(sheet(), 7, w) > rateNumber(sheet(), 11, w));
 });
 
 test('Schon gesammelte Zahlen: voll machen kostet, verwertbare Reste zählen mit', () => {
   // Rest 4, 5, 1 ergibt zwei 5er (4+1 und 5), alle Würfel verbraucht
-  near(rateNumber(sheet({ 3: 2 }), 3, [3, 3, 3, 4, 5, 1]), 3 - 4 + 2 + 3 + CHANCE[5][6]);
+  near(rateNumber(sheet({ 3: 2 }), 3, [3, 3, 3, 4, 5, 1]), 3 * hit[3] - full * CHANCE[3][6] + hit[5] * (2 + CHANCE[5][6]) + same);
   // 3, 3, 1+2 machen die 3 voll, 3+6 gibt die 9, alle Würfel verbraucht
-  near(rateNumber(sheet({ 3: 2 }), 3, [3, 3, 3, 6, 1, 2]), 3 - 4 + 3 + 3 + CHANCE[9][6] * 3);
+  near(rateNumber(sheet({ 3: 2 }), 3, [3, 3, 3, 6, 1, 2]), 3 * hit[3] - full * CHANCE[3][6] + hit[9] * (1 + CHANCE[9][6]) + same);
   // 7 oder 8, die 8 würde voll: Es kommt darauf an, ob die übrigen 2, 2 noch etwas bringen.
   const v = [5, 5, 2, 2, 3, 3];
   const stuck = sheet({ 8: 3, 2: 5, 4: 5 });
@@ -37,13 +38,25 @@ test('Schon gesammelte Zahlen: voll machen kostet, verwertbare Reste zählen mit
 
 test('Gegen Ende kostet das Vollmachen nichts mehr; Sieg schlägt alles', () => {
   const s = sheet({ 6: 4, 12: 0 }, 5);
-  near(rateNumber(s, 6, [6, 1, 1, 1, 1, 1]), 1);
+  near(rateNumber(s, 6, [6, 1, 1, 1, 1, 1]), hit[6]);
   assert.equal(rateNumber(sheet({ 6: 4 }, 5), 6, [6, 1, 1, 1, 1, 1]), Infinity);
 });
 
 test('Trefferauswahl: bewertet wird, was mit den übrigen Würfeln noch geht', () => {
   const s = sheet({ 3: 4 });
   const v = [3, 1, 2, 6];
-  near(rateHits(s, 3, 1, v, [1, 2]), 1 - 4 + 3 + 3 + CHANCE[9][6] * 3); // 3+6 bleibt für die 9
+  near(rateHits(s, 3, 1, v, [1, 2]), hit[3] - full * CHANCE[3][6] + hit[9] * (1 + CHANCE[9][6]) + same); // 3+6 bleibt für die 9
   assert.ok(rateHits(s, 3, 1, v, [1, 2]) > rateHits(s, 3, 1, v, [3]));
+});
+
+test('Was sich auf mehr Arten würfeln lässt, zählt weniger: eine 3 mehr als eine 4', () => {
+  const v = [3, 4, 5, 5, 6, 6];
+  for (const w of [TEMPO, RECORD]) assert.ok(rateNumber(sheet(), 3, v, w) > rateNumber(sheet(), 4, v, w));
+});
+
+test('Tempo und Rekordjagd empfehlen manchmal Verschiedenes', () => {
+  const v = [6, 6, 4, 4, 2, 2]; // eine 12, oder drei 8er und mit allen Würfeln weiter
+  const best = (w) => [...Array(12)].map((_, i) => i + 1).reduce((a, n) => ((rateNumber(sheet(), n, v, w) ?? -99) > (rateNumber(sheet(), a, v, w) ?? -99) ? n : a));
+  assert.equal(best(TEMPO), 12);
+  assert.equal(best(RECORD), 8);
 });

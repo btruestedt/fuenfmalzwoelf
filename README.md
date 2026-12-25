@@ -24,11 +24,15 @@ auf den Zähler „3/20“ oder am Spielende) zeigt das für alle Spiele der Fol
 
 ## Bewertung im Solo-Spiel
 
-Wer allein spielt, kann bei jeder Wahl „Bewertung anzeigen“ einschalten. Jede Möglichkeit bekommt dann eine
-Punktzahl, die beste ist hervorgehoben. Die Formel steht in `src/hints.js`: Treffer × Wert der Zahl, plus Chance
-auf weitere Treffer mit den Restwürfeln, plus Zuschlag für aufgebrauchte Würfel, minus Abzug für früh voll gemachte
-Zahlen; verwertbare Reste zählen mit. Etwa 10 Punkte entsprechen einer Runde. Wer immer der höchsten Punktzahl
-folgt, braucht im Schnitt 22,0 Runden (beste berechnete Strategie: 21,9).
+Wer allein spielt, kann bei jeder Wahl „Bewertung anzeigen“ einschalten. Jede Möglichkeit bekommt dann zwei
+Punktzahlen, die jeweils beste ist hervorgehoben:
+
+- **im Schnitt schnell** (gold): möglichst wenige Runden im Durchschnitt (21,9; 12 Runden in 1 von rund 4.200 Partien)
+- **Rekordjagd** (rot): im Schnitt langsamer (22,4), dafür öfter außergewöhnlich schnell (1 von rund 3.500)
+
+Die Formel steht in `src/hints.js`: Treffer × Wert der Zahl, plus Chance auf weitere Treffer mit den
+Restwürfeln, plus Zuschlag für aufgebrauchte Würfel, minus Abzug für früh voll gemachte Zahlen; verwertbare
+Reste zählen mit. Die Werte sind für jede Zahl einzeln in Simulationen abgestimmt.
 
 ## Später dazukommen
 
