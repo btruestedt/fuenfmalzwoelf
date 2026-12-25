@@ -46,6 +46,7 @@ const app = {
   shake: false,
   hints: store.get('hints') === '1', // Solo: Wahlmöglichkeiten mit Punkten bewerten
   overview: false, // Spiele-Übersicht eingeblendet
+  ended: null, // gerade beendeter Zug, der vor dem Spielerwechsel noch kurz angezeigt wird
 };
 if (app.name === 'Spieler') app.name = ''; // ältere Versionen speicherten den Platzhalter mit
 store.set('pid', app.myId);
@@ -93,6 +94,17 @@ function dispatch(fn, anim = null) {
 // vollständig laufen, bevor das Ergebnis im Blatt erscheint.
 const queue = [];
 let pumping = false;
+let session = 0; // zählt beim Verlassen hoch: Was danach noch wartet, gilt nicht mehr
+
+const TURN_PAUSE = 2000; // ms, die ein beendeter Zug vor dem Spielerwechsel stehen bleibt
+
+/** Der Stand, wie er direkt vor dem Spielerwechsel aussah – oder null, wenn keiner gewechselt hat. */
+function endedTurn(s) {
+  const e = s.events?.find((x) => x.kind === 'end');
+  const current = s.players.findIndex((p) => p.id === e?.pid);
+  if (!e?.turn || current < 0 || s.players.length < 2) return null;
+  return { ...s, current, turn: { ...e.turn, step: 'ended' } };
+}
 
 function enqueue(item) {
   queue.push(item);
@@ -105,16 +117,27 @@ async function pump() {
   document.body.classList.add('busy');
   while (queue.length) {
     const it = queue.shift();
+    const mine = session;
     if (!it.force && app.state && it.state.v <= app.state.v) continue;
     if (it.anim && view) {
       if (it.anim.solo) view.showOnly(it.anim.ids);
       await view.roll(it.anim.ids, it.anim.values);
+      if (mine !== session) continue;
     }
     if (app.state?.current !== it.state.current) app.viewPid = null;
     app.state = it.state;
     persist();
+    // Wartet schon der nächste Stand, hinkt dieses Gerät hinterher: dann ohne Pause aufholen.
+    app.ended = it.force || queue.length ? null : endedTurn(it.state);
     render();
     if (!it.force) announce(it.state);
+    if (app.ended) {
+      await new Promise((done) => setTimeout(done, TURN_PAUSE));
+      if (mine !== session) continue;
+      app.ended = null;
+      app.viewPid = null;
+      render();
+    }
     it.then?.();
     maybeJoin();
   }
@@ -215,7 +238,8 @@ function onNet(m) {
 /** @param {string} again Raumcode, der auf der Startseite vorbelegt bleibt */
 function leave(error = '', again = '') {
   app.net?.close();
-  Object.assign(app, { mode: null, state: null, room: null, net: null, connected: false, peers: [], pending: null });
+  session++;
+  Object.assign(app, { mode: null, ended: null, state: null, room: null, net: null, connected: false, peers: [], pending: null });
   queue.length = 0;
   app.overview = false;
   invited = '';
@@ -289,7 +313,7 @@ function announce(s) {
             ? `Ein Würfel reicht nicht für die ${e.n}`
             : 'Keine offene Zahl in den Restwürfeln',
       );
-      if (s.players.length > 1) msgs.push(`${G.currentPlayer(s).name} ist dran`);
+      if (s.players.length > 1 && !app.ended) msgs.push(`${G.currentPlayer(s).name} ist dran`);
       sound.bust();
     } else if (e.kind === 'starter') {
       msgs.push(`${playerName(e.pid)} beginnt`);
@@ -310,7 +334,7 @@ function miniDie(v) {
 }
 
 function render() {
-  const s = app.state;
+  const s = app.ended ?? app.state;
   const screen = !app.mode ? 'home' : !s ? 'wait' : s.phase === 'lobby' ? 'lobby' : 'game';
   for (const id of ['home', 'wait', 'lobby', 'game']) $(`#${id}`).hidden = id !== screen;
   if (screen === 'wait') $('#wait-title').textContent = `Verbinde mit Raum ${app.room} …`;
@@ -622,6 +646,11 @@ function turnControlsHTML(s) {
   const info = `<p class="sub">${series}<b class="rnd">Runde ${G.currentRound(s)}</b></p>`;
   const who = isMe(cur.id) ? 'Du' : esc(cur.name);
   const verb = (du, er) => (isMe(cur.id) ? du : er);
+  if (t.step === 'ended') {
+    const next = G.currentPlayer(app.state);
+    return `${info}<p class="status">Zug beendet</p>
+      <p class="sub">${isMe(next.id) ? 'Gleich bist du dran' : `Gleich ist ${esc(next.name)} dran`} …</p>`;
+  }
   if (t.step === 'roll') {
     const n = G.activeDice(t).length;
     const status =

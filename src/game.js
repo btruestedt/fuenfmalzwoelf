@@ -391,7 +391,8 @@ function commit(s, groups) {
 }
 
 function endTurn(s, reason) {
-  s.events.push({ kind: 'end', pid: currentPlayer(s).id, reason, n: s.turn.target });
+  // Der beendete Zug reist mit, damit alle Geräte ihn vor dem Wechsel noch kurz zeigen können.
+  s.events.push({ kind: 'end', pid: currentPlayer(s).id, reason, n: s.turn.target, turn: s.turn });
   s.current = (s.current + 1) % s.players.length;
   s.turn = freshTurn();
   return true;

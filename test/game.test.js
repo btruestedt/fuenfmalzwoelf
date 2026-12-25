@@ -94,6 +94,11 @@ test('Überschuss verschiedener Sorten: Rückfrage; danach ein Restwürfel für 
   assert.equal(s.players[0].sheet[8], 2);
   assert.equal(s.current, 1);
   assert.equal(s.events.at(-1).reason, 'hopeless');
+  // Der beendete Zug bleibt für die kurze Anzeige vor dem Wechsel erhalten
+  const { pid, turn } = s.events.at(-1);
+  assert.equal(pid, s.players[0].id);
+  assert.deepEqual(turn.dice.filter((d) => !d.taken).map((d) => d.v), [1]);
+  assert.ok(s.turn.dice.every((d) => d.v === null));
 });
 
 test('Keine offene Zahl aus den Restwürfeln: Zug endet', () => {
