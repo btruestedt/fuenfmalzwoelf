@@ -27,11 +27,11 @@ auf den Zähler „3/20“ oder am Spielende) zeigt das für alle Spiele der Fol
 Wer allein spielt, kann bei jeder Wahl „Bewertung anzeigen“ einschalten. Jede Möglichkeit bekommt dann zwei
 Punktzahlen, die jeweils beste ist hervorgehoben:
 
-- **im Schnitt schnell** (gold): möglichst wenige Runden im Durchschnitt (21,9; 12 Runden in 1 von rund 4.200 Partien)
-- **Rekordjagd** (rot): im Schnitt langsamer (22,4), dafür öfter außergewöhnlich schnell (1 von rund 3.500)
+- **im Schnitt schnell** (gold): möglichst wenige Runden im Durchschnitt (21,8; 12 Runden in 1 von rund 4.300 Partien)
+- **Rekordjagd** (rot): im Schnitt langsamer (22,3), dafür öfter außergewöhnlich schnell (1 von rund 3.300)
 
 Die Formel steht in `src/hints.js`: Treffer × Wert der Zahl, plus Chance auf weitere Treffer mit den
-Restwürfeln, plus Zuschlag für aufgebrauchte Würfel, minus Abzug für früh voll gemachte Zahlen; verwertbare
+Restwürfeln, plus Zuschlag für aufgebrauchte Würfel, minus Abzug für voll gemachte Zahlen (umso kleiner, je weniger andere noch offen sind); verwertbare
 Reste zählen mit. Die Werte sind für jede Zahl einzeln in Simulationen abgestimmt.
 
 ## Später dazukommen

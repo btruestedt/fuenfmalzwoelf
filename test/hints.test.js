@@ -36,10 +36,16 @@ test('Schon gesammelte Zahlen: voll machen kostet, verwertbare Reste zählen mit
   assert.equal(rateNumber(sheet({ 7: 5 }), 7, v), null);
 });
 
-test('Gegen Ende kostet das Vollmachen nichts mehr; Sieg schlägt alles', () => {
-  const s = sheet({ 6: 4, 12: 0 }, 5);
-  near(rateNumber(s, 6, [6, 1, 1, 1, 1, 1]), hit[6]);
+test('Je weniger Zahlen offen sind, desto weniger kostet das Vollmachen; Sieg schlägt alles', () => {
+  const s = sheet({ 6: 4, 12: 0 }, 5); // nur noch eine andere Zahl offen: ein Sechstel des Abzugs
+  near(rateNumber(s, 6, [6, 1, 1, 1, 1, 1]), hit[6] - (full / 6) * CHANCE[6][6]);
   assert.equal(rateNumber(sheet({ 6: 4 }, 5), 6, [6, 1, 1, 1, 1, 1]), Infinity);
+});
+
+test('Erst die 6 voll machen, dann die 2 nehmen: besser als mit einem Würfel auf die 2 zu hoffen', () => {
+  // Exakt berechnet: im Schnitt noch 5,85 Runden mit der 6, 5,96 mit der 2
+  const s = sheet({ 2: 0, 6: 4, 7: 2, 9: 0, 11: 4 }, 5);
+  for (const w of [TEMPO, RECORD]) assert.ok(rateNumber(s, 6, [6, 2], w) > rateNumber(s, 2, [6, 2], w) + 1);
 });
 
 test('Trefferauswahl: bewertet wird, was mit den übrigen Würfeln noch geht', () => {

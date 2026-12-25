@@ -1,6 +1,6 @@
 // Bewertung der Wahlmöglichkeiten für den Solo-Modus, nach zwei Zielen:
-//   TEMPO  – im Schnitt möglichst schnell fertig (Ø 21,9 Runden; 12 Runden in 1 von rund 4.200 Partien)
-//   RECORD – Rekordjagd: im Schnitt langsamer (Ø 22,4), aber öfter extrem schnell (1 von rund 3.500)
+//   TEMPO  – im Schnitt möglichst schnell fertig (Ø 21,8 Runden; 12 Runden in 1 von rund 4.300 Partien)
+//   RECORD – Rekordjagd: im Schnitt langsamer (Ø 22,3), aber öfter extrem schnell (1 von rund 3.300)
 // Die Gewichte sind in Simulationen für jede Zahl einzeln abgestimmt. Rund 10 Punkte entsprechen einer Runde.
 
 import { MAXN, NDICE, NEED } from './game.js';
@@ -9,11 +9,12 @@ import { MAXN, NDICE, NEED } from './game.js';
  * hit:  Wert eines Treffers je Zahl. Je seltener eine Zahl fällt, desto mehr spart ein Treffer; die 4 geht
  *       auf mehr Arten als die 3 und ist deshalb weniger wert.
  * full: Abzug, wenn eine Zahl voll wird, mal Trefferchance: Häufige Zahlen halten Züge am Leben.
+ *       Gilt voll bei mindestens FULL_COST_OPEN anderen offenen Zahlen, darunter anteilig.
  * free: alle Würfel verbraucht, neuer Wurf mit freier Wahl. same: neuer Wurf auf dieselbe Zahl.
  */
 export const TEMPO = { hit: [0, 1.8, 1.4, 1.3, 0.8, 0.7, 0.5, 1.7, 2.2, 3, 3.9, 6, 12], full: 5.2, free: 7, same: 3.4 };
 export const RECORD = { hit: [0, 2, 1.5, 1.4, 0.7, 0.9, 0.6, 1.8, 2.4, 3.2, 4.2, 5.6, 8], full: 5, free: 6.3, same: 3.6 };
-const FULL_COST_UNTIL = 10; // fehlen insgesamt nur noch so viele Treffer, kostet das Vollmachen nichts mehr
+const FULL_COST_OPEN = 6;
 
 /** Trefferarten je Zahl: [a, 0] = einzelner Würfel, [a, b] = Paar. */
 const TYPES = Array.from({ length: MAXN + 1 }, (_, n) => {
@@ -99,10 +100,10 @@ function rate(sheet, n, counts, w) {
   return best;
 }
 
-/** Gegen Ende entfällt der Abzug für volle Zahlen. */
+/** Je weniger andere Zahlen noch offen sind, desto weniger kostet das Vollmachen; bei der letzten nichts mehr. */
 function weights(sheet, strategy) {
-  const missing = sheet.slice(1).reduce((sum, x) => sum + Math.max(0, NEED - x), 0);
-  return missing > FULL_COST_UNTIL ? strategy : { ...strategy, full: 0 };
+  const others = sheet.slice(1).filter((x) => x < NEED).length - 1;
+  return { ...strategy, full: strategy.full * Math.min(1, others / FULL_COST_OPEN) };
 }
 
 /** Punkte für die Wahl der Zahl n mit den gewürfelten Augen `values` (null = nicht wählbar). */
