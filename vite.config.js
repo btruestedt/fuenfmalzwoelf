@@ -18,6 +18,6 @@ export default defineConfig({
     host: true,
     port: 5273,
     strictPort: true,
-    proxy: { '/ws': { target: 'ws://localhost:8787', ws: true } },
+    proxy: { '/termin': 'http://localhost:8787', '/ws': { target: 'ws://localhost:8787', ws: true } },
   },
 });

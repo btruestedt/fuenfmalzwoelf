@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { meetingIcs } from './ics.js';
 
 const PORT = Number(process.env.PORT || 8787);
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -29,6 +30,8 @@ const TYPES = {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
+  const termin = url.pathname.match(/^\/termin\/([A-Z0-9]{4,8})\.ics$/);
+  if (termin) return sendMeeting(req, res, termin[1]);
   let file = path.normalize(path.join(DIST, decodeURIComponent(url.pathname)));
   if (!file.startsWith(DIST)) return res.writeHead(403).end();
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
@@ -42,6 +45,20 @@ const server = http.createServer((req, res) => {
     res.end(data);
   });
 });
+
+/** Verabredung eines Raums als Kalendereintrag. */
+function sendMeeting(req, res, code) {
+  const meet = rooms.get(code)?.state?.meet;
+  if (!Number.isFinite(meet?.at) || Math.abs(meet.at) > 8e15) return res.writeHead(404).end('Keine Verabredung gefunden.');
+  const host = /^[\w.:-]+$/.test(req.headers.host || '') ? req.headers.host : 'localhost';
+  const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+  res.writeHead(200, {
+    'Content-Type': 'text/calendar; charset=utf-8',
+    'Content-Disposition': `inline; filename="wuerfeln-${code}.ics"`,
+    'Cache-Control': 'no-store',
+  });
+  res.end(meetingIcs({ code, at: meet.at, rev: Number(meet.rev) || 0, url: `${proto}://${host}/#${code}` }));
+}
 
 /** @type {Map<string, {state: object|null, updated: number, clients: Map<import('ws').WebSocket, string>}>} */
 const rooms = new Map();

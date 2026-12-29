@@ -17,7 +17,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/ws')) return;
+  if (req.method !== 'GET' || url.origin !== location.origin || /^\/(ws|termin)/.test(url.pathname)) return;
   if (url.pathname === '/version.json') return; // Versionsprüfung immer direkt vom Server
 
   const put = (res) => {

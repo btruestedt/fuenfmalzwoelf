@@ -1112,3 +1112,36 @@ h3 {
   letter-spacing: 0;
   opacity: 0.75;
 }
+
+/* ---------- Verabredung ---------- */
+
+.date {
+  margin: 0;
+  color: var(--ivory);
+  font-family: var(--serif);
+  font-size: 1.6rem;
+}
+
+.date::first-letter {
+  text-transform: uppercase;
+}
+
+.seg.wide button {
+  flex: 1;
+  padding: 11px 0;
+}
+
+#meet {
+  min-height: 50px;
+  appearance: none;
+  color-scheme: dark;
+}
+
+a.btn {
+  text-align: center;
+  text-decoration: none;
+}
+
+.plist .no {
+  opacity: 0.6;
+}

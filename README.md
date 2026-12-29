@@ -40,6 +40,13 @@ Bewertungen zeigt für jede Möglichkeit die einzelnen Schritte in beiden Farben
 Bis zu acht Spieler. Wer beim Startwurf oder in der ersten Runde dazukommt, spielt sofort mit („Mitspielen“),
 danach ab dem nächsten Spiel. Die Mitspieler können stattdessen das laufende Spiel mit allen neu beginnen.
 
+## Verabreden
+
+„Mit Freunden spielen“ → „Verabreden“ legt einen Raum mit Uhrzeit an. Eingeladene sagen auf der Einladungsseite zu
+oder ab; wer eingeladen hat, kann die Zeit ändern. Den Kalendereintrag (mit Erinnerung) liefert der Server unter
+`/termin/<Raumcode>.ics`. Fehlt beim Start jemand, der zugesagt hat, kann ohne ihn begonnen werden; er steigt später ein.
+Benachrichtigungen verschickt die App nicht.
+
 ## Spielernamen
 
 Der zuletzt benutzte Name bleibt im Browser gespeichert und lässt sich auf der Startseite ändern; die Änderung

@@ -1,21 +1,29 @@
 // Startseite und ihre Unterseiten. Liefert nur HTML; die Aktionen (data-act) stehen in main.js.
 
-import { HOME_MAX, active, finished, joinNames, status, title, when } from './games.js';
+import { HOME_MAX, active, finished, joinNames, meetText, status, title, toInput, upcoming, when } from './games.js';
 
 const nameField = (c, label = 'Dein Name') => `<label class="field">
     <span>${label}</span>
     <input id="name" maxlength="14" autocomplete="nickname" placeholder="So sehen dich die anderen" value="${c.esc(c.name)}" />
+  </label>`;
+/** Auswahl von Tag und Uhrzeit. */
+export const meetField = (at) => `<label class="field">
+    <span>Tag und Uhrzeit</span>
+    <input id="meet" type="datetime-local" value="${toInput(at)}" min="${toInput(Date.now())}" />
   </label>`;
 const errorLine = (c) => (c.error ? `<p class="error" role="alert">${c.esc(c.error)}</p>` : '');
 const back = '<button class="btn ghost small" data-act="go" data-page="home">Zurück</button>';
 
 function gameItem(c, g, removable = false) {
   const here = (c.present[g.id] || []).length ? `${joinNames(c.present[g.id])} ${c.present[g.id].length > 1 ? 'sind' : 'ist'} gerade da` : '';
-  const notes = [g.info?.myTurn ? 'Du bist dran' : '', here].filter(Boolean).join(' · ');
+  const no = g.info?.declined || [];
+  const notes = [g.info?.myTurn ? 'Du bist dran' : '', here, no.length ? `${joinNames(no)} ${no.length > 1 ? 'können' : 'kann'} nicht` : '']
+    .filter(Boolean)
+    .join(' · ');
   return `<li>
       <button class="game" data-act="open" data-id="${c.esc(g.id)}">
         <b>${c.esc(title(g))}</b>
-        <small>${c.esc(status(g))} · ${when(g.updated)}</small>
+        <small>${c.esc(status(g))}${g.info?.meet ? '' : ` · ${when(g.updated)}`}</small>
         ${notes ? `<small class="note">${c.esc(notes)}</small>` : ''}
       </button>
       ${removable ? `<button class="icon" data-act="forget" data-id="${c.esc(g.id)}" aria-label="Entfernen">×</button>` : ''}
@@ -59,10 +67,19 @@ function home(c) {
 const pages = {
   home,
   friends: (c) => `<h2>Mit Freunden spielen</h2>
-    <p class="lead">Du eröffnest einen Raum und verschickst den Einladungslink. Wer ihn antippt, ist dabei.</p>
+    <div class="seg wide" role="group" aria-label="Wann?">
+      <button class="${c.meetOn ? '' : 'on'}" data-act="when" data-later="">Jetzt gleich</button>
+      <button class="${c.meetOn ? 'on' : ''}" data-act="when" data-later="1">Verabreden</button>
+    </div>
+    <p class="lead">${
+      c.meetOn
+        ? 'Du verschickst den Einladungslink mit der Uhrzeit. Deine Freunde können zu- oder absagen.'
+        : 'Du eröffnest einen Raum und verschickst den Einladungslink. Wer ihn antippt, ist dabei.'
+    }</p>
+    ${c.meetOn ? meetField(c.meetAt) : ''}
     ${nameField(c)}
     ${errorLine(c)}
-    <button class="btn" data-act="create" data-primary>Raum eröffnen</button>
+    <button class="btn" data-act="create" data-primary>${c.meetOn ? 'Verabredung anlegen' : 'Raum eröffnen'}</button>
     ${back}`,
   code: (c) => `<h2>Raumcode eingeben</h2>
     <p class="lead">Den Code sieht, wer den Raum eröffnet hat.</p>
@@ -83,6 +100,9 @@ const pages = {
       ${c.games.length ? '' : '<p class="lead">Hier ist noch nichts.</p>'}
       ${back}`;
   },
+  declined: () => `<h2>Schade!</h2>
+    <p class="lead">Deine Absage steht jetzt im Raum. Falls es doch noch klappt, tippe einfach wieder auf den Einladungslink.</p>
+    <button class="btn" data-act="go" data-page="home">Zur Startseite</button>`,
   /** Über einen Einladungslink oder Raumcode gekommen: nur diese eine Sache anbieten. */
   invite: (c) => {
     const i = c.invite; // { code, loading, missing, names, member, phase }
@@ -96,14 +116,28 @@ const pages = {
       return `<p class="eyebrow">Raum ${c.esc(i.code)}</p>
         <h2>Willkommen zurück!</h2>
         <p class="lead">Du bist in diesem Raum schon dabei${i.names.length ? `, zusammen mit ${c.esc(joinNames(i.names))}` : ''}.</p>
+        ${i.meet ? `<p class="date">${meetText(i.meet)}</p>` : ''}
         ${c.error ? nameField(c) : ''}
         ${errorLine(c)}
-        <button class="btn" data-act="accept" data-primary>Weiterspielen</button>
+        <button class="btn" data-act="accept" data-primary>${i.phase === 'lobby' ? 'Zum Raum' : 'Weiterspielen'}</button>
         ${home}`;
     }
     const who = i.names?.length
       ? `${c.esc(joinNames(i.names))} ${i.names.length > 1 ? 'laden' : 'lädt'} dich ein`
       : 'Du bist eingeladen';
+    if (i.meet) {
+      const [host, ...others] = i.names;
+      return `<p class="eyebrow">Fünf mal Zwölf · Würfelspiel</p>
+        <h2>${host ? `${c.esc(host)} lädt dich ein` : 'Du bist eingeladen'}</h2>
+        <p class="date">${meetText(i.meet)}</p>
+        ${upcoming(i.meet) ? '' : '<p class="hint">Dieser Termin ist schon vorbei.</p>'}
+        ${others.length ? `<p class="lead">Schon dabei: ${c.esc(joinNames(others))}</p>` : ''}
+        ${nameField(c)}
+        ${errorLine(c)}
+        <button class="btn" data-act="accept" data-primary>Bin dabei</button>
+        <button class="btn ghost small" data-act="refuse">Kann nicht</button>
+        ${home}`;
+    }
     const running = i.phase && i.phase !== 'lobby';
     return `<p class="eyebrow">Fünf mal Zwölf · Würfelspiel</p>
       <h2>${who}</h2>

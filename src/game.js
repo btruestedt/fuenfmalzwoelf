@@ -26,6 +26,8 @@ export function newGame() {
     events: [],
     winner: null,
     waiting: [], // Spätankömmlinge { id, name }, die ab dem nächsten Spiel mitspielen
+    meet: null, // Verabredung { at: Zeitpunkt in ms, rev: wie oft geändert }, nur in der Lobby
+    declined: [], // Absagen { id, name }
     history: [], // beendete Spiele der laufenden Folge, siehe scoreRound()
   };
 }
@@ -52,6 +54,22 @@ export function addPlayer(s, id, name) {
   if (s.phase !== 'lobby' || s.players.length >= MAX_PLAYERS) return false;
   if (s.players.some((p) => p.id === id) || nameTaken(s, name, id)) return false;
   s.players.push(newPlayer(s, id, name));
+  s.declined = (s.declined || []).filter((d) => d.id !== id); // doch dabei
+  return true;
+}
+
+/** Verabredung setzen, verschieben oder mit null aufheben. */
+export function setMeet(s, at) {
+  if (s.phase !== 'lobby' || (at !== null && !Number.isFinite(at)) || (s.meet?.at ?? null) === at) return false;
+  s.meet = at === null ? null : { at, rev: (s.meet?.rev ?? -1) + 1 };
+  return true;
+}
+
+/** Absagen, auch nach einer Zusage. */
+export function decline(s, id, name) {
+  if (s.phase !== 'lobby' || (s.declined || []).some((d) => d.id === id)) return false;
+  s.players = s.players.filter((p) => p.id !== id);
+  s.declined = [...(s.declined || []), { id, name }];
   return true;
 }
 
@@ -174,14 +192,24 @@ export function removePlayer(s, id) {
   return true;
 }
 
-/** Startet eine (neue) Partie: Bögen leeren, Startwurf ansetzen. */
-export function begin(s) {
+/**
+ * Startet eine (neue) Partie: Bögen leeren, Startwurf ansetzen. Mit `only` (Liste von Kennungen) spielen aus
+ * der Lobby nur diese mit; wer fehlt, kann später einsteigen.
+ */
+export function begin(s, only = null) {
+  if (only && s.phase === 'lobby') {
+    const there = s.players.filter((p) => only.includes(p.id));
+    if (!there.length) return false;
+    s.players = there;
+  }
   if (!s.players.length || s.phase === 'start' || s.phase === 'play') return false;
   if (s.phase === 'over' && seriesDone(s)) return false; // dann nur noch newSeries()
   return setup(s);
 }
 
 function setup(s) {
+  s.meet = null;
+  s.declined = [];
   for (const w of s.waiting || []) s.players.push(newPlayer(s, w.id, w.name));
   s.waiting = [];
   s.players.forEach((p) => {

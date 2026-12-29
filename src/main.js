@@ -6,7 +6,7 @@ import * as sound from './sound.js';
 import { enableShake, setShakeHandler } from './shake.js';
 import { Net, peek } from './net.js';
 import * as Games from './games.js';
-import { homeHTML } from './home.js';
+import { homeHTML, meetField } from './home.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -55,6 +55,10 @@ const app = {
   overview: false, // Spiele-Übersicht eingeblendet
   page: 'home', // Unterseite der Startseite, siehe home.js
   error: '', // Fehlermeldung auf der Startseite
+  meetOn: false, // neuer Raum: verabreden statt gleich spielen
+  meetAt: Games.suggestMeet(), // ausgewählter Zeitpunkt
+  meetEdit: false, // in der Lobby wird gerade der Termin geändert
+  declining: false, // Raum nur betreten, um abzusagen
   localId: null, // Kennung des laufenden lokalen Spiels
   games: [], // „Meine Spiele“, siehe games.js
   explain: null, // Solo: Nummer der Wahlmöglichkeit, deren Rechenweg gezeigt wird
@@ -216,6 +220,12 @@ const nameError = () => `Den Namen „${app.name}“ verwendet in diesem Raum sc
 function maybeJoin() {
   const s = app.state;
   if (app.mode !== 'online' || app.pending || !app.connected) return;
+  if (app.declining) {
+    // Die Absage ist erst sicher, wenn der Server sie bestätigt hat (siehe 'ok').
+    dispatch((st) => G.decline(st, app.myId, app.name));
+    if (!app.pending) leaveDeclined();
+    return;
+  }
   const mine = [...s.players, ...(s.waiting || [])].find((p) => p.id === app.myId);
   if (mine) {
     // Wer mit geändertem Namen zurückkommt, heißt ab jetzt auch im Spiel so.
@@ -263,6 +273,7 @@ function onNet(m) {
       if (!m.state) {
         const s = G.newGame();
         G.addPlayer(s, app.myId, app.name);
+        if (app.meetOn) G.setMeet(s, app.meetAt);
         s.v = 1;
         app.net.send({ t: 'state', state: s });
         enqueue({ state: s, force: true });
@@ -276,6 +287,7 @@ function onNet(m) {
       break;
     case 'ok':
       app.pending = null;
+      if (app.declining) leaveDeclined();
       break;
     case 'reject': {
       // Jemand war schneller (z. B. beim gleichzeitigen Startwurf): auf dessen Stand aufsetzen.
@@ -300,6 +312,14 @@ function onNet(m) {
   }
 }
 
+function leaveDeclined() {
+  const code = app.room;
+  leave();
+  forget(code);
+  app.page = 'declined';
+  render();
+}
+
 /** @param {string} again Raumcode, dessen Einladungsseite danach erscheint (z. B. um den Namen zu ändern) */
 function leave(error = '', again = '') {
   app.net?.close();
@@ -308,6 +328,8 @@ function leave(error = '', again = '') {
   queue.length = 0;
   app.overview = false;
   app.explain = null;
+  app.declining = app.meetEdit = app.meetOn = false;
+  app.meetAt = Games.suggestMeet();
   invite = null;
   history.replaceState(null, '', location.pathname);
   app.page = 'home';
@@ -461,9 +483,10 @@ function renderOverview(s) {
 function renderHome() {
   const el = $('#home');
   // Trifft eine Antwort vom Server ein, während jemand tippt, bleiben Feld und Cursor erhalten.
+  if (document.activeElement?.id === 'meet' && el.contains(document.activeElement)) return; // Auswahl nicht zuklappen
   const typing = el.contains(document.activeElement) && document.activeElement.matches('input') ? document.activeElement : null;
   const { id, value, selectionStart, selectionEnd } = typing || {};
-  el.innerHTML = homeHTML({ page: app.page, name: app.name, error: app.error, games: app.games, present, invite, esc, build: BUILD });
+  el.innerHTML = homeHTML({ page: app.page, name: app.name, error: app.error, games: app.games, meetOn: app.meetOn, meetAt: app.meetAt, present, invite, esc, build: BUILD });
   const again = id && el.querySelector(`#${id}`);
   if (again) {
     again.value = value;
@@ -513,21 +536,46 @@ async function openInvite(code) {
 const COUNT = ['', '', 'zweit', 'dritt', 'viert', 'fünft', 'sechst', 'siebt', 'acht'];
 
 function renderLobby(s) {
+  if (document.activeElement?.id === 'meet') return; // Auswahl von Tag und Uhrzeit nicht zuklappen
   const online = app.mode === 'online';
+  const meet = online && s.meet?.at;
+  const absent = online ? s.players.filter((p) => p.id !== app.myId && !app.peers.includes(p.id)) : [];
+  const there = s.players.length - absent.length;
   const list = s.players
     .map(
       (p) => `<li>
         <span class="dot ${online && !app.peers.includes(p.id) ? 'off' : ''}"></span>
         <span class="nm">${esc(p.name)}</span>
-        ${isMe(p.id) ? '<span class="tag">du</span>' : ''}
+        ${isMe(p.id) ? '<span class="tag">du</span>' : meet ? `<span class="tag">${absent.includes(p) ? 'dabei' : 'ist da'}</span>` : ''}
         ${!online && s.players.length > 1 ? `<button class="icon" data-act="remove" data-pid="${esc(p.id)}" aria-label="Entfernen">×</button>` : ''}
       </li>`,
     )
     .join('');
+  const refused = online
+    ? (s.declined || []).map((d) => `<li class="no"><span class="nm">${esc(d.name)}</span><span class="tag">kann nicht</span></li>`).join('')
+    : '';
+  const mayEdit = online && s.players[0]?.id === app.myId; // wer eingeladen hat, bestimmt die Zeit
+  const time = app.meetEdit
+    ? `${meetField(app.meetAt)}
+       <p id="meet-error" class="error" hidden></p>
+       <div class="row">
+         <button class="btn small" data-act="meet-save">Speichern</button>
+         <button class="btn ghost small" data-act="meet-edit">Abbrechen</button>
+       </div>`
+    : mayEdit
+      ? `<button class="link" data-act="meet-edit">${meet ? 'Zeit ändern' : 'Lieber zu einer Uhrzeit verabreden'}</button>`
+      : '';
   const head = online
-    ? `<p class="eyebrow">Raumcode</p>
-       <div class="roomcode">${esc(app.room)}</div>
-       <button class="btn ${s.players.length > 1 ? 'ghost small' : ''}" data-act="share">Freunde einladen</button>`
+    ? `${
+         meet
+           ? `<p class="eyebrow">Verabredet · Raum ${esc(app.room)}</p>
+              <p class="date">${Games.meetText(s.meet.at)}</p>`
+           : `<p class="eyebrow">Raumcode</p>
+              <div class="roomcode">${esc(app.room)}</div>`
+       }
+       ${time}
+       <button class="btn ${s.players.length > 1 ? 'ghost small' : ''}" data-act="share">Freunde einladen</button>
+       ${meet ? `<a class="btn ghost small" href="/termin/${esc(app.room)}.ics" target="_blank" rel="noopener">In den Kalender</a>` : ''}`
     : `<h2>Wer spielt mit?</h2>`;
   const add =
     !online && s.players.length < G.MAX_PLAYERS
@@ -539,7 +587,7 @@ function renderLobby(s) {
       : '';
   $('#lobby').innerHTML = `<div class="card">
       ${head}
-      <ul class="plist">${list}</ul>
+      <ul class="plist">${list}${refused}</ul>
       ${add}
       <div class="seg" role="group" aria-label="Anzahl Spiele">
         <span class="lbl">Spiele in Folge</span>
@@ -547,13 +595,30 @@ function renderLobby(s) {
           .map((n) => `<button class="${(s.series || 1) === n ? 'on' : ''}" data-act="series" data-n="${n}">${n}</button>`)
           .join('')}
       </div>
-      <button class="btn ${online && s.players.length === 1 ? 'ghost small' : ''}" data-act="start">${online && s.players.length === 1 ? 'Allein starten' : s.players.length > 1 ? `Zu ${COUNT[s.players.length]} starten` : 'Spiel starten'}</button>
+      ${
+        absent.length && there > 1
+          ? `<button class="btn" data-act="start" data-there="1">Zu ${COUNT[there]} starten</button>
+             <p class="hint">Ohne ${esc(Games.joinNames(absent.map((p) => p.name)))}. Wer später kommt, kann noch einsteigen.</p>`
+          : ''
+      }
+      <button class="btn ${online && there === 1 ? 'ghost small' : absent.length ? 'ghost small' : ''}" data-act="start">${
+        online && s.players.length === 1
+          ? 'Allein starten'
+          : absent.length
+            ? 'Trotzdem mit allen starten'
+            : s.players.length > 1
+              ? `Zu ${COUNT[s.players.length]} starten`
+              : 'Spiel starten'
+      }</button>
       <p class="hint">${
         online
-          ? 'Bis zu acht Spieler. Wartet am besten, bis alle in der Liste stehen; dann kann jeder das Spiel starten. Du kannst den Raum jederzeit verlassen: Er steht auf der Startseite unter „Meine Spiele“.'
+          ? meet
+            ? 'Du musst nicht warten: Die Verabredung steht auf der Startseite unter „Meine Spiele“. Komm zur vereinbarten Zeit einfach wieder hierher. Starten kann dann jeder.'
+            : 'Bis zu acht Spieler. Wartet am besten, bis alle in der Liste stehen; dann kann jeder das Spiel starten. Du kannst den Raum jederzeit verlassen: Er steht auf der Startseite unter „Meine Spiele“.'
           : 'Das Gerät wird reihum weitergegeben. Auch alleine spielbar. Der Stand bleibt auf diesem Gerät gespeichert.'
       }</p>
-      <button class="btn ghost small" data-act="leave">Zurück</button>
+      ${meet && s.players.some((p) => p.id === app.myId) ? '<button class="link" data-act="withdraw">Ich kann doch nicht</button>' : ''}
+      <button class="btn ghost small" data-act="leave">${online ? 'Zur Startseite' : 'Zurück'}</button>
     </div>`;
 }
 
@@ -943,8 +1008,19 @@ const actions = {
     if (!app.name) $('#name')?.focus();
     $('#code')?.focus();
   },
+  when(el) {
+    readName();
+    app.meetOn = !!el.dataset.later;
+    app.error = '';
+    render();
+  },
   async create() {
+    document.activeElement?.blur();
     if (!needName()) return;
+    if (app.meetOn && !(app.meetAt > Date.now())) {
+      app.error = 'Bitte wähle einen Zeitpunkt, der noch kommt.';
+      return render();
+    }
     await arm();
     startOnline(randomCode(), true);
   },
@@ -964,6 +1040,34 @@ const actions = {
     startOnline(code, false);
   },
   decline: () => leave(),
+  /** Einladung absagen: Raum kurz betreten, Absage hinterlassen, wieder gehen. */
+  refuse() {
+    if (!needName()) return;
+    app.declining = true;
+    startOnline(invite.code, false);
+  },
+  withdraw() {
+    if (!app.connected || !confirm('Den anderen absagen?')) return;
+    app.declining = true;
+    maybeJoin();
+  },
+  'meet-edit'() {
+    app.meetEdit = !app.meetEdit;
+    app.meetAt = app.state.meet?.at > Date.now() ? app.state.meet.at : Games.suggestMeet();
+    document.activeElement?.blur();
+    render();
+  },
+  'meet-save'() {
+    document.activeElement?.blur();
+    if (!(app.meetAt > Date.now())) {
+      $('#meet-error').textContent = 'Bitte wähle einen Zeitpunkt, der noch kommt.';
+      $('#meet-error').hidden = false;
+      return;
+    }
+    app.meetEdit = false;
+    render();
+    dispatch((s) => G.setMeet(s, app.meetAt));
+  },
   async local() {
     await arm();
     startLocal(false);
@@ -1012,7 +1116,10 @@ const actions = {
     $('#add-name')?.focus();
   },
   remove: (el) => dispatch((s) => G.removePlayer(s, el.dataset.pid)),
-  start: () => dispatch((s) => G.begin(s)),
+  start(el) {
+    const there = el.dataset.there ? [app.myId, ...app.peers] : null;
+    dispatch((s) => G.begin(s, there));
+  },
   /** Als Zuschauer ins laufende Spiel einsteigen. */
   enter: () =>
     G.nameTaken(app.state, app.name) ? leave(nameError(), app.room) : dispatch((s) => G.join(s, app.myId, app.name)),
@@ -1051,11 +1158,16 @@ const actions = {
   },
   async share(el) {
     const url = `${location.origin}${location.pathname}#${app.room}`;
+    const at = app.state.meet?.at;
+    const who = app.name ? `${app.name} lädt` : 'Ich lade';
+    const text = at
+      ? `${who} dich zum Würfeln ein: ${Games.meetDate(at)}. Hier kannst du zu- oder absagen:`
+      : `${who} dich zum Würfeln ein (Raum ${app.room}):`;
     try {
-      if (navigator.share) await navigator.share({ title: 'Fünf mal Zwölf', text: `${app.name || 'Ich'} ${app.name ? 'lädt' : 'lade'} dich zum Würfeln ein (Raum ${app.room}):`, url });
+      if (navigator.share) await navigator.share({ title: 'Fünf mal Zwölf', text, url });
       else {
-        await navigator.clipboard.writeText(url);
-        el.textContent = 'Link kopiert';
+        await navigator.clipboard.writeText(`${text} ${url}`);
+        el.textContent = 'Einladung kopiert';
       }
     } catch {}
   },
@@ -1137,7 +1249,10 @@ setInterval(checkVersion, 10 * 60 * 1000);
 checkVersion();
 
 // Start: eigene Spiele laden; mit Einladungslink gleich zur Einladung.
-document.addEventListener('input', (e) => e.target.id === 'name' && readName()); // sofort merken
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'name') readName(); // sofort merken
+  if (e.target.id === 'meet') app.meetAt = new Date(e.target.value).getTime(); // leer = NaN, wird beim Speichern geprüft
+});
 loadGames();
 function readInvite() {
   const code = location.hash.slice(1).toUpperCase();
