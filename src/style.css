@@ -765,7 +765,8 @@ body.busy #controls button {
 }
 
 #overview,
-#explain {
+#explain,
+#rules {
   position: fixed;
   inset: 0;
   z-index: 5;
@@ -778,7 +779,8 @@ body.busy #controls button {
 }
 
 #overview .card,
-#explain .card {
+#explain .card,
+#rules .card {
   width: min(100%, 560px);
   max-height: 100%;
   padding: 22px 14px;
@@ -786,12 +788,14 @@ body.busy #controls button {
 }
 
 #overview .card > *,
-#explain .card > * {
+#explain .card > *,
+#rules .card > * {
   flex: none;
 }
 
 #overview .card > .ovwrap,
-#explain .card > .ovwrap {
+#explain .card > .ovwrap,
+#rules .card > .ovwrap {
   flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
@@ -1144,4 +1148,95 @@ a.btn {
 
 .plist .no {
   opacity: 0.6;
+}
+
+/* ---------- Spielregeln und Tipps ---------- */
+
+#rules .ovwrap {
+  padding: 0 12px 4px 4px;
+  color: var(--ivory);
+  font-size: 0.95rem;
+  line-height: 1.5;
+  text-align: left;
+  outline: none;
+}
+
+#rules .ovwrap p,
+#rules ol,
+#rules ul {
+  margin: 8px 0 0;
+}
+
+#rules ol,
+#rules ul {
+  padding-left: 1.3em;
+}
+
+#rules li + li {
+  margin-top: 6px;
+}
+
+#rules h3 {
+  margin-top: 22px;
+}
+
+#rules b {
+  color: var(--gold-hi);
+}
+
+#rules .goal {
+  color: var(--gold-hi);
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  line-height: 1.35;
+}
+
+#rules .dice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+}
+
+#rules .grp {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+#rules .seg {
+  margin-top: 10px;
+}
+
+.tip {
+  width: min(100%, 460px);
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--gold);
+  border-radius: 8px;
+  background: rgba(201, 164, 92, 0.12);
+  color: var(--ivory);
+  font-size: 0.88rem;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.tip .link {
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+/* Kleine Handys: Wahlknöpfe zu sechst in eine Reihe, damit die Würfel sichtbar bleiben. */
+@media (max-height: 700px) {
+  .num:not(.rated) {
+    width: 46px;
+    height: 46px;
+    font-size: 1.35rem;
+  }
+  .tip {
+    padding: 6px 10px;
+    font-size: 0.84rem;
+    line-height: 1.35;
+  }
 }

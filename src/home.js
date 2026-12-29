@@ -12,6 +12,7 @@ export const meetField = (at) => `<label class="field">
     <input id="meet" type="datetime-local" value="${toInput(at)}" min="${toInput(Date.now())}" />
   </label>`;
 const errorLine = (c) => (c.error ? `<p class="error" role="alert">${c.esc(c.error)}</p>` : '');
+const rules = (label) => `<button class="link" data-act="rules">${label}</button>`;
 const back = '<button class="btn ghost small" data-act="go" data-page="home">Zurück</button>';
 
 function gameItem(c, g, removable = false) {
@@ -61,6 +62,7 @@ function home(c) {
     ${choice('data-act="local"', 'An einem Gerät spielen', 'Das Handy wird reihum weitergegeben')}
     ${choice('data-act="solo"', 'Allein üben', 'Sofort loswürfeln')}
     <button class="link" data-act="go" data-page="code">Ich habe einen Raumcode</button>
+    ${rules('Spielregeln')}
     <p class="version">Version ${c.build}</p>`;
 }
 
@@ -136,6 +138,7 @@ const pages = {
         ${errorLine(c)}
         <button class="btn" data-act="accept" data-primary>Bin dabei</button>
         <button class="btn ghost small" data-act="refuse">Kann nicht</button>
+        ${rules('Wie geht das Spiel?')}
         ${home}`;
     }
     const running = i.phase && i.phase !== 'lobby';
@@ -147,6 +150,7 @@ const pages = {
       ${nameField(c)}
       ${errorLine(c)}
       <button class="btn" data-act="accept" data-primary>${running ? 'Zum Spiel' : 'Mitspielen'}</button>
+      ${rules('Wie geht das Spiel?')}
       ${home}`;
   },
 };

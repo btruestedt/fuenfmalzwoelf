@@ -47,6 +47,12 @@ oder ab; wer eingeladen hat, kann die Zeit ändern. Den Kalendereintrag (mit Eri
 `/termin/<Raumcode>.ics`. Fehlt beim Start jemand, der zugesagt hat, kann ohne ihn begonnen werden; er steigt später ein.
 Benachrichtigungen verschickt die App nicht.
 
+## Regelseite und Tipps
+
+Die Regeln (`src/rules.js`) öffnen sich über „Spielregeln“ auf der Startseite, auf der Einladung und über „?“ im
+Spiel. Neue Spieler sehen außerdem beim ersten Mal kurze Tipps zur jeweiligen Lage (`src/tips.js`), jeden nur
+einmal. Ein- und ausschalten lassen sie sich am Ende der Regelseite.
+
 ## Spielernamen
 
 Der zuletzt benutzte Name bleibt im Browser gespeichert und lässt sich auf der Startseite ändern; die Änderung

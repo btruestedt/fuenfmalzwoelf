@@ -7,6 +7,8 @@ import { enableShake, setShakeHandler } from './shake.js';
 import { Net, peek } from './net.js';
 import * as Games from './games.js';
 import { homeHTML, meetField } from './home.js';
+import { TIPS, tipFor } from './tips.js';
+import { rulesHTML } from './rules.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -62,6 +64,9 @@ const app = {
   localId: null, // Kennung des laufenden lokalen Spiels
   games: [], // „Meine Spiele“, siehe games.js
   explain: null, // Solo: Nummer der Wahlmöglichkeit, deren Rechenweg gezeigt wird
+  tips: store.get('tips') !== 'off', // Hinweise für Neulinge
+  tipsSeen: (store.get('tipsSeen') || '').split(',').filter(Boolean),
+  tip: null, // gerade angezeigter Hinweis, siehe tips.js
   ended: null, // gerade beendeter Zug, der vor dem Spielerwechsel noch kurz angezeigt wird
 };
 if (app.name === 'Spieler') app.name = ''; // ältere Versionen speicherten den Platzhalter mit
@@ -366,13 +371,14 @@ function actor() {
 function doRoll() {
   const s = app.state;
   const pid = actor();
-  if (!pid || pumping) return;
+  if (!pid || pumping || !$('#rules').hidden) return; // beim Lesen der Regeln nicht aus Versehen schütteln
   if (s.phase === 'start') {
     const v = rollDie();
     dispatch((st) => G.startRoll(st, pid, v), { ids: [0], values: [v], solo: true });
   } else if (s.turn.step === 'roll') {
     const ids = G.activeDice(s.turn).map((d) => d.id);
     const values = ids.map(rollDie);
+    tipDone();
     dispatch((st) => G.roll(st, values), { ids, values });
   }
 }
@@ -659,6 +665,7 @@ function renderGame(s) {
   $('#score').innerHTML = `<div class="bar">
       <div class="chips">${chips}</div>
       ${multi ? `<button class="round" data-act="overview" aria-label="Spiele-Übersicht">${s.round}/${s.series}</button>` : ''}
+      <button class="icon" data-act="rules" aria-label="Spielregeln">?</button>
       <button class="icon ${sound.isMuted() ? 'off' : ''}" data-act="mute" aria-label="Ton">♪</button>
       <button class="icon" data-act="leave" aria-label="Spiel verlassen">×</button>
     </div>
@@ -724,6 +731,7 @@ function hintsFor(s) {
   const none = { of: () => ({ cls: '', html: '' }), foot: '' };
   if (s.players.length !== 1) return none;
   const link = (act, label) => `<button class="link" data-act="${act}">${label}</button>`;
+  if (!app.hints && app.tip) return none; // erst der Tipp, dann die Feinheiten
   if (!app.hints) return { ...none, foot: link('hints', 'Bewertung anzeigen') };
   const rated = rateAll(s);
   return {
@@ -812,8 +820,36 @@ function renderExplain(s) {
 /** Trefferauswahl als kleine Würfelbilder. */
 const groupsHTML = (t, o) => o.groups.map((ids) => ids.map((id) => miniDie(t.dice[id].v)).join('+')).join(' &nbsp; ');
 
+/** Hinweis für Neulinge, wenn an diesem Gerät gerade jemand am Zug ist. */
+function tipHTML(s) {
+  app.tip = app.tips && actor() ? tipFor(s, app.tipsSeen) : null;
+  return app.tip
+    ? `<p class="tip"><span>${TIPS[app.tip]}</span><button class="link" data-act="tips" data-on="">Keine Tipps</button></p>`
+    : '';
+}
+
+/** Der Hinweis hat seinen Dienst getan, sobald der Spieler weiterspielt. */
+function tipDone() {
+  if (!app.tip) return;
+  app.tipsSeen.push(app.tip);
+  app.tip = null;
+  store.set('tipsSeen', app.tipsSeen.join(','));
+}
+
+let rulesFrom = null; // Knopf, der die Regeln geöffnet hat
+function showRules(open) {
+  const el = $('#rules');
+  const scroll = el.querySelector('.ovwrap')?.scrollTop || 0;
+  const wasOpen = !el.hidden;
+  el.hidden = !open;
+  el.innerHTML = open ? rulesHTML({ die: miniDie, tips: app.tips }) : '';
+  if (open && wasOpen) el.querySelector('.ovwrap').scrollTop = scroll;
+  else if (open) el.querySelector('.ovwrap').focus({ preventScroll: true });
+  else if (rulesFrom?.isConnected) rulesFrom.focus();
+}
+
 function controlsHTML(s) {
-  const main = turnControlsHTML(s);
+  const main = tipHTML(s) + turnControlsHTML(s);
   const waiting = s.waiting || [];
   if (!waiting.length || !s.players.some((p) => isLocal() || p.id === app.myId)) return main;
   const names = waiting.map((w) => esc(w.name)).join(', ');
@@ -1128,8 +1164,32 @@ const actions = {
   },
   again: () => dispatch((s) => (G.seriesDone(s) ? G.newSeries(s) : G.begin(s))),
   roll: doRoll,
-  num: (el) => actor() && dispatch((s) => G.chooseNumber(s, Number(el.dataset.n))),
-  hits: (el) => actor() && dispatch((s) => G.chooseHits(s, Number(el.dataset.i))),
+  num(el) {
+    if (!actor()) return;
+    tipDone();
+    dispatch((s) => G.chooseNumber(s, Number(el.dataset.n)));
+  },
+  hits(el) {
+    if (!actor()) return;
+    tipDone();
+    dispatch((s) => G.chooseHits(s, Number(el.dataset.i)));
+  },
+  rules(el) {
+    rulesFrom = el;
+    showRules(true);
+  },
+  'rules-close': () => showRules(false),
+  /** Tipps ein- oder ausschalten; beim Einschalten erscheinen alle noch einmal. */
+  tips(el) {
+    app.tips = !!el.dataset.on;
+    store.set('tips', app.tips ? 'on' : 'off');
+    if (app.tips) {
+      app.tipsSeen = [];
+      store.remove('tipsSeen');
+    }
+    if (!$('#rules').hidden) showRules(true);
+    render();
+  },
   view(el) {
     app.viewPid = el.dataset.pid;
     render();
@@ -1196,6 +1256,7 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#rules').hidden) showRules(false);
   if (e.key !== 'Enter') return;
   if (e.target.id === 'add-name') actions.add();
   if (e.target.closest('#home')) $('#home [data-primary]')?.click();
@@ -1254,6 +1315,11 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'meet') app.meetAt = new Date(e.target.value).getTime(); // leer = NaN, wird beim Speichern geprüft
 });
 loadGames();
+// Wer schon gespielt hat, bevor es die Tipps gab, braucht sie nicht.
+if (store.get('tips') === null) {
+  app.tips = !app.games.some((g) => g.info && g.info.phase !== 'lobby');
+  store.set('tips', app.tips ? 'on' : 'off');
+}
 function readInvite() {
   const code = location.hash.slice(1).toUpperCase();
   if (/^[A-Z0-9]{4,8}$/.test(code)) return openInvite(code);
