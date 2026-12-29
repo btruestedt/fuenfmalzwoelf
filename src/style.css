@@ -774,7 +774,8 @@ body.busy #controls button {
   cursor: pointer;
 }
 
-#overview {
+#overview,
+#explain {
   position: fixed;
   inset: 0;
   z-index: 5;
@@ -786,18 +787,21 @@ body.busy #controls button {
   backdrop-filter: blur(4px);
 }
 
-#overview .card {
+#overview .card,
+#explain .card {
   width: min(100%, 560px);
   max-height: 100%;
   padding: 22px 14px;
   background: #07130d;
 }
 
-#overview .card > * {
+#overview .card > *,
+#explain .card > * {
   flex: none;
 }
 
-#overview .card > .ovwrap {
+#overview .card > .ovwrap,
+#explain .card > .ovwrap {
   flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
@@ -876,7 +880,8 @@ body.busy #controls button {
 /* ---------- Bewertung der Wahlmöglichkeiten (Solo) ---------- */
 
 .rates,
-.legend {
+.legend,
+.calc {
   --record: #ff9d85;
 }
 
@@ -966,4 +971,76 @@ body.busy #controls button {
 
 .legend .record::before {
   background: var(--record);
+}
+
+.links {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+}
+
+/* ---------- Rechenweg ---------- */
+
+#explain .ovwrap {
+  padding-right: 12px; /* Platz für den Scrollbalken */
+}
+
+#explain .choices button {
+  opacity: 0.6;
+}
+
+#explain .choices .num {
+  width: 42px;
+  height: 42px;
+  font-size: 1.3rem;
+}
+
+#explain .choices button.on {
+  opacity: 1;
+  border-color: var(--gold-hi);
+  background: rgba(201, 164, 92, 0.24);
+}
+
+.calc {
+  --tone: var(--gold-hi);
+  width: 100%;
+  margin-bottom: 14px;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  text-align: left;
+}
+
+.calc.record {
+  --tone: var(--record);
+}
+
+.calc th {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--tone);
+  color: var(--tone);
+  font-weight: 600;
+}
+
+.calc td {
+  padding: 5px 0;
+  vertical-align: top;
+}
+
+.calc td:last-child {
+  padding-left: 12px;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.calc td small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.calc .sum td {
+  border-top: 1px solid var(--line);
+  color: var(--tone);
+  font-weight: 600;
 }

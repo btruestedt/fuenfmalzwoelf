@@ -14,7 +14,7 @@ import { MAXN, NDICE, NEED } from './game.js';
  */
 export const TEMPO = { hit: [0, 1.8, 1.4, 1.3, 0.8, 0.7, 0.5, 1.7, 2.2, 3, 3.9, 6, 12], full: 5.2, free: 7, same: 3.4 };
 export const RECORD = { hit: [0, 2, 1.5, 1.4, 0.7, 0.9, 0.6, 1.8, 2.4, 3.2, 4.2, 5.6, 8], full: 5, free: 6.3, same: 3.6 };
-const FULL_COST_OPEN = 6;
+export const FULL_COST_OPEN = 6;
 
 /** Trefferarten je Zahl: [a, 0] = einzelner Würfel, [a, b] = Paar. */
 const TYPES = Array.from({ length: MAXN + 1 }, (_, n) => {
@@ -52,67 +52,89 @@ export const CHANCE = (() => {
   return out;
 })();
 
-/** Alle erlaubten Arten, `take` Treffer auf n zu nehmen; visit bekommt die übrigen Würfel. */
-function eachTake(c, n, take, visit, i = 0) {
-  if (take === 0) return visit(c);
+/** Alle erlaubten Arten, `take` Treffer auf n zu nehmen; visit bekommt die übrigen Würfel und die Treffer als Augen. */
+function eachTake(c, n, take, visit, i = 0, used = []) {
+  if (take === 0) return visit(c, used);
   if (i >= TYPES[n].length) return;
   const [a, b] = TYPES[n][i];
   for (let x = Math.min(take, available(c, TYPES[n][i])); x >= 0; x--) {
     const rest = c.slice();
     rest[a] -= x;
     if (b) rest[b] -= x;
-    eachTake(rest, n, take - x, visit, i + 1);
+    eachTake(rest, n, take - x, visit, i + 1, [...used, ...Array(x).fill(b ? [a, b] : [a])]);
   }
 }
 
 /**
- * Punkte dafür, `take` Treffer auf n zu nehmen, wenn danach die Würfel `rest` übrig sind.
- * Wird n voll, zählt die beste direkt anschließende Wahl aus den Restwürfeln mit.
- * Infinity = Sieg. `w` = Gewichte der Strategie.
+ * Bewertet, `take` Treffer auf n zu nehmen, wenn danach die Würfel `rest` übrig sind. Wird n voll, zählt die
+ * beste direkt anschließende Wahl aus den Restwürfeln mit. `w` = Gewichte der Strategie.
+ * Ergebnis: { score, steps }. score ist die Summe der points aller Schritte, Infinity = Sieg.
  */
-function rateTake(sheet, n, take, rest, w) {
+function explainTake(sheet, n, take, rest, w, groups) {
   const k = countDice(rest);
   const done = sheet[n] + take >= NEED;
-  let score = take * w.hit[n];
+  const steps = [{ kind: 'hit', n, take, groups, value: w.hit[n], points: take * w.hit[n] }];
+  const result = () => ({ score: steps.reduce((sum, s) => sum + s.points, 0), steps });
   if (!done) {
-    if (k === 1 && n > 6) return score; // ein Würfel reicht nicht: Zug vorbei
-    return score + CHANCE[n][k || NDICE] * w.hit[n] + (k ? 0 : w.same);
+    // Ein einzelner Würfel reicht für Zahlen über 6 nicht: Zug vorbei.
+    if (k === 1 && n > 6) steps.push({ kind: 'end', n, points: 0 });
+    else {
+      const chance = CHANCE[n][k || NDICE];
+      steps.push({ kind: 'again', n, dice: k || NDICE, chance, value: w.hit[n], points: chance * w.hit[n] });
+      if (!k) steps.push({ kind: 'same', n, points: w.same });
+    }
+    return result();
   }
   const next = sheet.slice();
   next[n] = NEED;
-  if (next.slice(1).every((x) => x >= NEED)) return Infinity;
-  score -= w.full * CHANCE[n][NDICE];
-  if (!k) return score + w.free;
+  if (next.slice(1).every((x) => x >= NEED)) {
+    steps.push({ kind: 'win', points: Infinity });
+    return result();
+  }
+  const chance = CHANCE[n][NDICE];
+  steps.push({ kind: 'full', n, chance, full: w.full, others: w.others, share: w.share, points: -w.full * w.share * chance });
+  if (!k) {
+    steps.push({ kind: 'free', points: w.free });
+    return result();
+  }
   let best = null;
   for (let m = 1; m <= MAXN; m++) {
-    const r = rate(next, m, rest, w);
-    if (r != null && (best == null || r > best)) best = r;
+    const r = explain(next, m, rest, w);
+    if (r && (!best || r.score > best.score)) best = r;
   }
-  return score + (best ?? 0);
+  steps.push(...(best?.steps ?? [{ kind: 'end', points: 0 }]));
+  return result();
 }
 
-function rate(sheet, n, counts, w) {
+function explain(sheet, n, counts, w) {
   if (sheet[n] >= NEED) return null;
   const take = Math.min(countHits(counts, n), NEED - sheet[n]);
   if (!take) return null;
-  let best = -Infinity;
-  eachTake(counts, n, take, (rest) => (best = Math.max(best, rateTake(sheet, n, take, rest, w))));
+  let best = null;
+  eachTake(counts, n, take, (rest, groups) => {
+    const r = explainTake(sheet, n, take, rest, w, groups);
+    if (!best || r.score > best.score) best = r;
+  });
   return best;
 }
 
 /** Je weniger andere Zahlen noch offen sind, desto weniger kostet das Vollmachen; bei der letzten nichts mehr. */
 function weights(sheet, strategy) {
   const others = sheet.slice(1).filter((x) => x < NEED).length - 1;
-  return { ...strategy, full: strategy.full * Math.min(1, others / FULL_COST_OPEN) };
+  return { ...strategy, others, share: Math.min(1, others / FULL_COST_OPEN) };
 }
 
-/** Punkte für die Wahl der Zahl n mit den gewürfelten Augen `values` (null = nicht wählbar). */
-export const rateNumber = (sheet, n, values, strategy = TEMPO) =>
-  rate(sheet, n, toCounts(values), weights(sheet, strategy));
+/** Bewertung mit Rechenschritten für die Wahl der Zahl n mit den gewürfelten Augen `values` (null = nicht wählbar). */
+export const explainNumber = (sheet, n, values, strategy = TEMPO) =>
+  explain(sheet, n, toCounts(values), weights(sheet, strategy));
 
-/** Punkte dafür, von den Augen `values` genau die Treffer `used` (Augen) als `take` × n zu nehmen. */
-export function rateHits(sheet, n, take, values, used, strategy = TEMPO) {
+/** Bewertung mit Rechenschritten dafür, von den Augen `values` genau die Treffer `groups` (je [a] oder [a, b]) zu nehmen. */
+export function explainHits(sheet, n, values, groups, strategy = TEMPO) {
   const rest = toCounts(values);
-  for (const v of used) rest[v]--;
-  return rateTake(sheet, n, take, rest, weights(sheet, strategy));
+  for (const v of groups.flat()) rest[v]--;
+  return explainTake(sheet, n, groups.length, rest, weights(sheet, strategy), groups);
 }
+
+/** Nur die Punkte. */
+export const rateNumber = (...args) => explainNumber(...args)?.score ?? null;
+export const rateHits = (...args) => explainHits(...args).score;

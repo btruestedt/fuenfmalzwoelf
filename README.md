@@ -32,7 +32,8 @@ Punktzahlen, die jeweils beste ist hervorgehoben:
 
 Die Formel steht in `src/hints.js`: Treffer × Wert der Zahl, plus Chance auf weitere Treffer mit den
 Restwürfeln, plus Zuschlag für aufgebrauchte Würfel, minus Abzug für voll gemachte Zahlen (umso kleiner, je weniger andere noch offen sind); verwertbare
-Reste zählen mit. Die Werte sind für jede Zahl einzeln in Simulationen abgestimmt.
+Reste zählen mit. Die Werte sind für jede Zahl einzeln in Simulationen abgestimmt. „Rechenweg“ unter den
+Bewertungen zeigt für jede Möglichkeit die einzelnen Schritte in beiden Farben.
 
 ## Später dazukommen
 

@@ -1,6 +1,6 @@
 import './style.css';
 import * as G from './game.js';
-import { RECORD, TEMPO, rateHits, rateNumber } from './hints.js';
+import { FULL_COST_OPEN, RECORD, TEMPO, explainHits, explainNumber } from './hints.js';
 import { DiceView } from './dice3d.js';
 import * as sound from './sound.js';
 import { enableShake, setShakeHandler } from './shake.js';
@@ -46,6 +46,7 @@ const app = {
   shake: false,
   hints: store.get('hints') === '1', // Solo: Wahlmöglichkeiten mit Punkten bewerten
   overview: false, // Spiele-Übersicht eingeblendet
+  explain: null, // Solo: Nummer der Wahlmöglichkeit, deren Rechenweg gezeigt wird
   ended: null, // gerade beendeter Zug, der vor dem Spielerwechsel noch kurz angezeigt wird
 };
 if (app.name === 'Spieler') app.name = ''; // ältere Versionen speicherten den Platzhalter mit
@@ -242,6 +243,7 @@ function leave(error = '', again = '') {
   Object.assign(app, { mode: null, ended: null, state: null, room: null, net: null, connected: false, peers: [], pending: null });
   queue.length = 0;
   app.overview = false;
+  app.explain = null;
   invited = '';
   history.replaceState(null, '', location.pathname);
   if (again) $('#code').value = again;
@@ -342,6 +344,7 @@ function render() {
   if (screen === 'lobby') renderLobby(s);
   if (screen === 'game') renderGame(s);
   renderOverview(screen === 'game' ? s : null);
+  renderExplain(screen === 'game' ? s : null);
 }
 
 const rounds = (n) => (n === 1 ? 'einer Runde' : `${n} Runden`);
@@ -513,20 +516,44 @@ function renderGame(s) {
 const ratingText = (r) =>
   r === Infinity ? 'Sieg' : (Math.round(r * 10) / 10 || 0).toFixed(1).replace('.', ',').replace('-', '−');
 
+const STRATEGIES = [
+  { key: 'tempo', name: 'im Schnitt schnell', weights: TEMPO },
+  { key: 'record', name: 'Rekordjagd', weights: RECORD },
+];
+
+/** Bewertung einer angebotenen Wahlmöglichkeit samt Rechenschritten. */
+function rateOption(s, o, weights) {
+  const t = s.turn;
+  const sheet = G.currentPlayer(s).sheet;
+  const values = G.activeDice(t).map((d) => d.v);
+  return t.step === 'chooseNumber'
+    ? explainNumber(sheet, o.n, values, weights)
+    : explainHits(sheet, t.target, values, o.groups.map((ids) => ids.map((id) => t.dice[id].v)), weights);
+}
+
+/** Beide Bewertungen aller Möglichkeiten: je Strategie die Ergebnisse, angezeigten Punkte und der Bestwert. */
+const rateAll = (s) =>
+  STRATEGIES.map((strategy) => {
+    const results = s.turn.options.map((o) => rateOption(s, o, strategy.weights));
+    // Verglichen wird, was angezeigt wird: Gleiche Zahlen gelten als gleich gut.
+    return {
+      ...strategy,
+      results,
+      texts: results.map((r) => ratingText(r.score)),
+      top: ratingText(Math.max(...results.map((r) => r.score))),
+    };
+  });
+
 /**
  * Solo-Modus: Bewertung der angebotenen Wahlmöglichkeiten nach beiden Zielen (Tempo und Rekordjagd).
- * `rateOption(option, strategie)` liefert die Punkte. Ergebnis: je Möglichkeit { cls, html } und die Fußzeile.
+ * Ergebnis: je Möglichkeit { cls, html } und die Fußzeile.
  */
-function hintsFor(s, rateOption) {
+function hintsFor(s) {
   const none = { of: () => ({ cls: '', html: '' }), foot: '' };
   if (s.players.length !== 1) return none;
-  const toggle = (label) => `<button class="link" data-act="hints">${label}</button>`;
-  if (!app.hints) return { ...none, foot: toggle('Bewertung anzeigen') };
-  const rated = [['tempo', TEMPO], ['record', RECORD]].map(([key, strategy]) => {
-    const values = s.turn.options.map((o) => rateOption(o, strategy));
-    // Verglichen wird, was angezeigt wird: Gleiche Zahlen gelten als gleich gut.
-    return { key, texts: values.map(ratingText), top: ratingText(Math.max(...values)) };
-  });
+  const link = (act, label) => `<button class="link" data-act="${act}">${label}</button>`;
+  if (!app.hints) return { ...none, foot: link('hints', 'Bewertung anzeigen') };
+  const rated = rateAll(s);
   return {
     of: (i) => ({
       cls: ['rated', ...rated.filter((r) => r.texts[i] === r.top).map((r) => `best-${r.key}`)].join(' '),
@@ -534,9 +561,84 @@ function hintsFor(s, rateOption) {
         .map((r) => `<em class="${r.key} ${r.texts[i] === r.top ? 'top' : ''}">${r.texts[i]}</em>`)
         .join('')}</span>`,
     }),
-    foot: `<p class="sub legend"><span class="tempo">im Schnitt schnell</span><span class="record">Rekordjagd</span>${toggle('ausblenden')}</p>`,
+    foot: `<p class="sub legend">${rated.map((r) => `<span class="${r.key}">${r.name}</span>`).join('')}</p>
+      <p class="sub links">${link('explain', 'Rechenweg')}${link('hints', 'ausblenden')}</p>`,
   };
 }
+
+// ---------- Rechenweg der Bewertung (Solo) ----------
+
+const num = (x, digits = 1) => x.toFixed(digits).replace('.', ',');
+const signed = (x) => (Math.abs(x) < 0.005 ? '0' : `${x < 0 ? '−' : '+'}${num(Math.abs(x), 2)}`);
+const percent = (p) => `${Math.round(p * 100)} %`;
+const diceCount = (n) => (n === 1 ? 'einem Würfel' : `${n} Würfeln`);
+
+/** Ein Rechenschritt in Worten: [was, wie gerechnet]. */
+function stepText(x) {
+  switch (x.kind) {
+    case 'hit':
+      return [`${x.take} × die ${x.n} nehmen (${x.groups.map((g) => g.join('+')).join(', ')})`, `${x.take} × Wert ${num(x.value)}`];
+    case 'again':
+      return [`Aussicht auf eine weitere ${x.n}`, `${percent(x.chance)} mit ${diceCount(x.dice)} × Wert ${num(x.value)}`];
+    case 'same':
+      return ['Alle Würfel verbraucht', `Bonus: neuer Wurf auf die ${x.n}`];
+    case 'free':
+      return ['Alle Würfel verbraucht', 'Bonus: neuer Wurf mit freier Wahl'];
+    case 'full': {
+      const part = x.share < 1 ? ` × ${x.others}/${FULL_COST_OPEN} (vor der Wahl nur ${x.others} andere offen)` : '';
+      return [`Die ${x.n} ist voll, als Joker verbraucht`, `${percent(x.chance)} mit 6 Würfeln × ${num(x.full)}${part}`];
+    }
+    case 'end':
+      return ['Zug vorbei', x.n ? `Ein Würfel reicht nicht für die ${x.n}` : 'Keine offene Zahl in den Restwürfeln'];
+    case 'win':
+      return ['Alles voll', 'Sieg'];
+  }
+}
+
+function renderExplain(s) {
+  const el = $('#explain');
+  const choosing = s?.phase === 'play' && s.players.length === 1 && app.hints && s.turn.options?.length && actor();
+  if (!choosing || !s.turn.options[app.explain]) app.explain = null;
+  el.hidden = app.explain == null;
+  if (el.hidden) return;
+  const i = app.explain;
+  const rated = rateAll(s);
+  const tabs = s.turn.options
+    .map(
+      (o, j) => `<button class="${o.groups ? 'opt' : 'num'} ${i === j ? 'on' : ''}" data-act="explain" data-i="${j}">${
+        o.groups ? groupsHTML(s.turn, o) : o.n
+      }</button>`,
+    )
+    .join('');
+  const blocks = rated
+    .map((r) => {
+      const rows = r.results[i].steps
+        .map((x) => {
+          const [what, how] = stepText(x);
+          return `<tr><td>${what}<small>${how}</small></td><td>${x.kind === 'win' ? '' : signed(x.points)}</td></tr>`;
+        })
+        .join('');
+      const best = r.texts[i] === r.top ? ' · beste Wahl' : ` · beste Wahl hat ${r.top}`;
+      const total = r.results[i].score;
+      return `<table class="calc ${r.key}">
+          <tr><th colspan="2">${r.name}${best}</th></tr>
+          ${rows}
+          <tr class="sum"><td>Summe</td><td>${total === Infinity ? 'Sieg' : num(total, 2).replace('-', '−')}</td></tr>
+        </table>`;
+    })
+    .join('');
+  el.innerHTML = `<div class="card">
+      <h2>Rechenweg</h2>
+      <div class="choices">${tabs}</div>
+      <div class="ovwrap">${blocks}
+        <p class="hint">Rund 10 Punkte entsprechen einer gesparten Runde. Wird eine Zahl voll, zählt die beste nächste Wahl aus den Restwürfeln gleich mit. Wenige Zehntel Unterschied heißen: etwa gleich gut.</p>
+      </div>
+      <button class="btn ghost small" data-act="explain-close">Schließen</button>
+    </div>`;
+}
+
+/** Trefferauswahl als kleine Würfelbilder. */
+const groupsHTML = (t, o) => o.groups.map((ids) => ids.map((id) => miniDie(t.dice[id].v)).join('+')).join(' &nbsp; ');
 
 function controlsHTML(s) {
   const main = turnControlsHTML(s);
@@ -664,8 +766,7 @@ function turnControlsHTML(s) {
   }
   if (t.step === 'chooseNumber') {
     if (!me) return `${info}<p class="status">${who} wählt eine Zahl …</p>`;
-    const values = G.activeDice(t).map((d) => d.v);
-    const hints = hintsFor(s, (o, w) => rateNumber(cur.sheet, o.n, values, w));
+    const hints = hintsFor(s);
     const btns = t.options
       .map((o, i) => {
         const h = hints.of(i);
@@ -676,15 +777,11 @@ function turnControlsHTML(s) {
   }
   if (t.step === 'chooseHits') {
     if (!me) return `${info}<p class="status">${who} wählt die Würfel …</p>`;
-    const values = G.activeDice(t).map((d) => d.v);
-    const hints = hintsFor(s, (o, w) =>
-      rateHits(cur.sheet, t.target, o.groups.length, values, o.groups.flat().map((id) => t.dice[id].v), w),
-    );
+    const hints = hintsFor(s);
     const btns = t.options
       .map((o, i) => {
         const h = hints.of(i);
-        const groups = o.groups.map((ids) => ids.map((id) => miniDie(t.dice[id].v)).join('+')).join(' &nbsp; ');
-        return `<button class="opt ${h.cls}" data-act="hits" data-i="${i}">${groups}${h.html}</button>`;
+        return `<button class="opt ${h.cls}" data-act="hits" data-i="${i}">${groupsHTML(t, o)}${h.html}</button>`;
       })
       .join('');
     return `${info}<p class="status">Mehr Treffer als nötig – welche Würfel nehmen?</p><div class="choices">${btns}</div>${hints.foot}`;
@@ -761,6 +858,14 @@ const actions = {
   hints() {
     app.hints = !app.hints;
     store.set('hints', app.hints ? '1' : '0');
+    render();
+  },
+  explain(el) {
+    app.explain = Number(el.dataset.i ?? 0);
+    render();
+  },
+  'explain-close'() {
+    app.explain = null;
     render();
   },
   overview() {
