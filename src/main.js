@@ -4,7 +4,9 @@ import { FULL_COST_OPEN, RECORD, TEMPO, explainHits, explainNumber } from './hin
 import { DiceView } from './dice3d.js';
 import * as sound from './sound.js';
 import { enableShake, setShakeHandler } from './shake.js';
-import { Net } from './net.js';
+import { Net, peek } from './net.js';
+import * as Games from './games.js';
+import { homeHTML } from './home.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -19,6 +21,11 @@ const store = {
   set: (k, v) => {
     try {
       localStorage.setItem(`wuerfel.${k}`, v);
+    } catch {}
+  },
+  remove: (k) => {
+    try {
+      localStorage.removeItem(`wuerfel.${k}`);
     } catch {}
   },
 };
@@ -46,6 +53,10 @@ const app = {
   shake: false,
   hints: store.get('hints') === '1', // Solo: Wahlmöglichkeiten mit Punkten bewerten
   overview: false, // Spiele-Übersicht eingeblendet
+  page: 'home', // Unterseite der Startseite, siehe home.js
+  error: '', // Fehlermeldung auf der Startseite
+  localId: null, // Kennung des laufenden lokalen Spiels
+  games: [], // „Meine Spiele“, siehe games.js
   explain: null, // Solo: Nummer der Wahlmöglichkeit, deren Rechenweg gezeigt wird
   ended: null, // gerade beendeter Zug, der vor dem Spielerwechsel noch kurz angezeigt wird
 };
@@ -58,9 +69,60 @@ const pts = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 // ---------- Zwischenspeichern im Browser ----------
 // Lokale Spiele leben nur hier; Online-Spiele liegen zusätzlich auf dem Server.
 
+const saveGames = () => store.set('games', JSON.stringify(app.games));
+
 function persist() {
-  if (app.mode === 'local') store.set('local', JSON.stringify(app.state));
-  else if (app.mode === 'online') store.set('online', JSON.stringify({ room: app.room, state: app.state }));
+  const s = app.state;
+  const updated = Date.now();
+  if (app.mode === 'local') {
+    if (!Games.worthKeeping(s)) return;
+    store.set(`local.${app.localId}`, JSON.stringify(s));
+    remember({ id: app.localId, kind: 'local', updated, info: Games.summarize(s) });
+  } else if (app.mode === 'online') {
+    store.set('online', JSON.stringify({ room: app.room, state: s }));
+    remember({ id: app.room, kind: 'online', pid: app.myId, updated, info: Games.summarize(s, app.myId) });
+  }
+}
+
+function remember(entry) {
+  const before = app.games;
+  app.games = Games.upsert(before, entry);
+  for (const g of before) if (g.kind === 'local' && !app.games.some((x) => x.id === g.id)) store.remove(`local.${g.id}`);
+  saveGames();
+}
+
+function forget(id) {
+  app.games = Games.remove(app.games, id);
+  store.remove(`local.${id}`);
+  saveGames();
+}
+
+/** Liste laden; beim ersten Mal die Spiele aus älteren Versionen übernehmen (je eines online und lokal). */
+function loadGames() {
+  const parse = (k) => {
+    try {
+      return JSON.parse(store.get(k));
+    } catch {
+      return null;
+    }
+  };
+  const list = parse('games');
+  if (Array.isArray(list)) return void (app.games = list);
+  const updated = Date.now();
+  const room = store.get('room');
+  if (room) {
+    const state = savedOnline(room);
+    remember({ id: room, kind: 'online', pid: app.myId, updated, info: state && Games.summarize(state, app.myId) });
+  }
+  const local = parse('local');
+  if (local?.players) {
+    const id = randomId();
+    store.set(`local.${id}`, JSON.stringify(local));
+    remember({ id, kind: 'local', updated: updated - 1, info: Games.summarize(local) });
+  }
+  saveGames();
+  store.remove('local');
+  store.remove('room');
 }
 
 function savedOnline(code) {
@@ -72,7 +134,9 @@ function savedOnline(code) {
   }
 }
 
-let invited = ''; // Raumcode aus dem Einladungslink
+let invite = null; // Einladung: { code, loading, missing, names, member, phase }
+let present = {}; // je Raum die Namen der Mitspieler, die gerade da sind
+const devicePid = app.myId; // Kennung dieses Geräts; ein übernommener Platz gilt nur in seinem Raum
 let view = null;
 let viewFresh = true;
 
@@ -174,9 +238,9 @@ function maybeJoin() {
 function startOnline(code, create) {
   app.mode = 'online';
   app.room = code;
+  app.myId = app.games.find((g) => g.id === code)?.pid || devicePid;
   app.checkName = true;
   history.replaceState(null, '', `#${code}`);
-  store.set('room', code);
   app.net = new Net({
     room: code,
     pid: app.myId,
@@ -229,14 +293,14 @@ function onNet(m) {
         app.net.close();
         startOnline(randomCode(), true);
       } else {
-        if (m.code === 'noroom' && store.get('room') === app.room) store.set('room', '');
+        if (m.code === 'noroom') forget(app.room);
         leave(m.code === 'noroom' ? `Raum ${app.room} gibt es nicht (mehr).` : 'Beitritt nicht möglich.');
       }
       break;
   }
 }
 
-/** @param {string} again Raumcode, der auf der Startseite vorbelegt bleibt */
+/** @param {string} again Raumcode, dessen Einladungsseite danach erscheint (z. B. um den Namen zu ändern) */
 function leave(error = '', again = '') {
   app.net?.close();
   session++;
@@ -244,13 +308,16 @@ function leave(error = '', again = '') {
   queue.length = 0;
   app.overview = false;
   app.explain = null;
-  invited = '';
+  invite = null;
   history.replaceState(null, '', location.pathname);
-  if (again) $('#code').value = again;
-  $('#home-error').textContent = error;
-  $('#home-error').hidden = !error;
-  render();
-  if (again) $('#name').select();
+  app.page = 'home';
+  app.error = error;
+  if (again) openInvite(again);
+  else {
+    render();
+    refreshGames();
+  }
+  if (again) $('#name')?.select();
 }
 
 // ---------- Wer darf gerade handeln? ----------
@@ -392,15 +459,55 @@ function renderOverview(s) {
 }
 
 function renderHome() {
-  const items = [];
-  const room = store.get('room');
-  if (room) items.push(`<button class="btn" data-act="resume-room">Raum ${esc(room)} fortsetzen</button>`);
-  if (store.get('local')) items.push('<button class="btn" data-act="resume-local">Spiel an diesem Gerät fortsetzen</button>');
-  $('#resume').innerHTML = items.join('');
-  // Über einen Einladungslink gekommen: Beitreten ist die Hauptsache, nicht ein eigenes Spiel.
-  const inv = invited && invited !== room ? invited : '';
-  $('#invite').innerHTML = inv ? `<button class="btn" data-act="join">Raum ${esc(inv)} beitreten</button>` : '';
-  $('#create').classList.toggle('ghost', !!inv);
+  const el = $('#home');
+  // Trifft eine Antwort vom Server ein, während jemand tippt, bleiben Feld und Cursor erhalten.
+  const typing = el.contains(document.activeElement) && document.activeElement.matches('input') ? document.activeElement : null;
+  const { id, value, selectionStart, selectionEnd } = typing || {};
+  el.innerHTML = homeHTML({ page: app.page, name: app.name, error: app.error, games: app.games, present, invite, esc, build: BUILD });
+  const again = id && el.querySelector(`#${id}`);
+  if (again) {
+    again.value = value;
+    again.focus();
+    again.setSelectionRange(selectionStart, selectionEnd);
+  }
+}
+
+/** Aktuellen Stand der eigenen Online-Spiele holen: Wer ist da, wer ist dran? */
+async function refreshGames() {
+  const codes = app.games.filter((g) => g.kind === 'online').map((g) => g.id);
+  if (app.mode || !codes.length) return;
+  const rooms = await peek(codes);
+  if (app.mode || !rooms) return;
+  present = {};
+  for (const [code, r] of Object.entries(rooms)) {
+    const g = app.games.find((x) => x.id === code);
+    if (!r || !g) continue;
+    remember({ ...g, updated: Math.max(g.updated, r.updated), info: Games.summarize(r.state, g.pid) });
+    present[code] = r.state.players.filter((p) => p.id !== g.pid && r.pids.includes(p.id)).map((p) => p.name);
+  }
+  render();
+}
+
+/** Einladungsseite für einen Raum zeigen und nachsehen, wer dort schon ist. */
+async function openInvite(code) {
+  const known = app.games.find((g) => g.id === code);
+  const mine = (invite = {
+    code,
+    member: !!known,
+    names: known?.info?.names || [],
+    phase: known?.info?.phase,
+  });
+  app.page = 'invite';
+  render();
+  const rooms = await peek([code]);
+  if (app.mode || invite !== mine || !rooms) return;
+  const r = rooms[code];
+  const pid = known?.pid || devicePid;
+  if (r) {
+    Object.assign(mine, Games.summarize(r.state, pid));
+    mine.member = [...r.state.players, ...(r.state.waiting || [])].some((p) => p.id === pid);
+  } else mine.missing = !savedOnline(code); // den Stand hier im Browser kann der Server wieder übernehmen
+  render();
 }
 
 const COUNT = ['', '', 'zweit', 'dritt', 'viert', 'fünft', 'sechst', 'siebt', 'acht'];
@@ -420,7 +527,7 @@ function renderLobby(s) {
   const head = online
     ? `<p class="eyebrow">Raumcode</p>
        <div class="roomcode">${esc(app.room)}</div>
-       <button class="btn ghost small" data-act="share">Einladungslink teilen</button>`
+       <button class="btn ${s.players.length > 1 ? 'ghost small' : ''}" data-act="share">Freunde einladen</button>`
     : `<h2>Wer spielt mit?</h2>`;
   const add =
     !online && s.players.length < G.MAX_PLAYERS
@@ -440,10 +547,10 @@ function renderLobby(s) {
           .map((n) => `<button class="${(s.series || 1) === n ? 'on' : ''}" data-act="series" data-n="${n}">${n}</button>`)
           .join('')}
       </div>
-      <button class="btn" data-act="start">${online && s.players.length === 1 ? 'Allein starten' : s.players.length > 1 ? `Zu ${COUNT[s.players.length]} starten` : 'Spiel starten'}</button>
+      <button class="btn ${online && s.players.length === 1 ? 'ghost small' : ''}" data-act="start">${online && s.players.length === 1 ? 'Allein starten' : s.players.length > 1 ? `Zu ${COUNT[s.players.length]} starten` : 'Spiel starten'}</button>
       <p class="hint">${
         online
-          ? 'Bis zu acht Spieler. Wartet am besten, bis alle in der Liste stehen; dann kann jeder das Spiel starten. Der Stand bleibt gespeichert: Ihr könnt jederzeit pausieren und mit demselben Raumcode weiterspielen.'
+          ? 'Bis zu acht Spieler. Wartet am besten, bis alle in der Liste stehen; dann kann jeder das Spiel starten. Du kannst den Raum jederzeit verlassen: Er steht auf der Startseite unter „Meine Spiele“.'
           : 'Das Gerät wird reihum weitergegeben. Auch alleine spielbar. Der Stand bleibt auf diesem Gerät gespeichert.'
       }</p>
       <button class="btn ghost small" data-act="leave">Zurück</button>
@@ -802,31 +909,97 @@ async function arm() {
 const cleanName = (v) => v.trim().replace(/\s+/g, ' ');
 
 function readName() {
-  app.name = cleanName($('#name').value);
+  const el = $('#name');
+  if (!el) return;
+  app.name = cleanName(el.value);
   store.set('name', app.name);
-  $('#home-error').hidden = true;
+}
+
+/** Online braucht jeder einen Namen, sonst weiß niemand, wer da mitspielt. */
+function needName() {
+  readName();
+  app.error = app.name ? '' : 'Bitte gib zuerst deinen Namen ein.';
+  if (app.name) return true;
+  render();
+  $('#name')?.focus();
+  return false;
+}
+
+function startLocal(solo) {
+  app.mode = 'local';
+  app.localId = randomId();
+  const s = G.newGame();
+  G.addPlayer(s, randomId(), app.name);
+  if (solo) G.begin(s);
+  enqueue({ state: s, force: true });
 }
 
 const actions = {
+  go(el) {
+    if (el.dataset.page === 'home') readName();
+    app.page = el.dataset.page;
+    app.error = '';
+    render();
+    if (!app.name) $('#name')?.focus();
+    $('#code')?.focus();
+  },
   async create() {
-    readName();
+    if (!needName()) return;
     await arm();
     startOnline(randomCode(), true);
   },
-  async join() {
+  /** Eingetippter Raumcode: weiter wie mit einem Einladungslink. */
+  lookup() {
     const code = $('#code').value.trim().toUpperCase();
-    if (!/^[A-Z0-9]{4,8}$/.test(code)) return $('#code').focus();
-    readName();
+    const ok = /^[A-Z0-9]{4,8}$/.test(code);
+    app.error = ok ? '' : 'Ein Raumcode hat mindestens vier Buchstaben oder Ziffern.';
+    if (ok) return openInvite(code);
+    render();
+    $('#code').focus();
+  },
+  async accept() {
+    if (!needName()) return;
+    const { code } = invite;
     await arm();
     startOnline(code, false);
   },
+  decline: () => leave(),
   async local() {
-    readName();
     await arm();
-    app.mode = 'local';
-    const s = G.newGame();
-    G.addPlayer(s, randomId(), app.name);
-    enqueue({ state: s, force: true });
+    startLocal(false);
+  },
+  async solo() {
+    await arm();
+    startLocal(true);
+  },
+  /** Spiel aus der eigenen Liste fortsetzen. */
+  async open(el) {
+    const g = app.games.find((x) => x.id === el.dataset.id);
+    if (!g) return;
+    await arm();
+    app.error = '';
+    if (g.kind === 'online') return startOnline(g.id, false);
+    try {
+      const s = JSON.parse(store.get(`local.${g.id}`));
+      if (!s?.players) throw new Error('leer');
+      app.mode = 'local';
+      app.localId = g.id;
+      enqueue({ state: s, force: true });
+    } catch {
+      forget(g.id);
+      app.error = 'Dieses Spiel ließ sich nicht mehr öffnen.';
+      render();
+    }
+  },
+  forget(el) {
+    const g = app.games.find((x) => x.id === el.dataset.id);
+    const ask =
+      g?.kind === 'online'
+        ? 'Dieses Spiel aus deiner Liste entfernen? Der Raum bleibt für die anderen bestehen.'
+        : 'Dieses Spiel endgültig löschen?';
+    if (!g || !confirm(ask)) return;
+    forget(g.id);
+    render();
   },
   add() {
     const name = cleanName($('#add-name').value);
@@ -879,7 +1052,7 @@ const actions = {
   async share(el) {
     const url = `${location.origin}${location.pathname}#${app.room}`;
     try {
-      if (navigator.share) await navigator.share({ title: 'Fünf mal Zwölf', text: `Würfel mit! Raum ${app.room}`, url });
+      if (navigator.share) await navigator.share({ title: 'Fünf mal Zwölf', text: `${app.name || 'Ich'} ${app.name ? 'lädt' : 'lade'} dich zum Würfeln ein (Raum ${app.room}):`, url });
       else {
         await navigator.clipboard.writeText(url);
         el.textContent = 'Link kopiert';
@@ -889,30 +1062,13 @@ const actions = {
   // Verlassen ist immer nur eine Pause: Der Stand bleibt gespeichert und lässt sich fortsetzen.
   leave: () => leave(),
   series: (el) => dispatch((s) => G.setSeries(s, Number(el.dataset.n))),
-  async 'resume-room'() {
-    readName();
-    await arm();
-    startOnline(store.get('room'), false);
-  },
-  async 'resume-local'() {
-    await arm();
-    try {
-      const s = JSON.parse(store.get('local'));
-      app.mode = 'local';
-      enqueue({ state: s, force: true });
-    } catch {
-      store.set('local', '');
-      render();
-    }
-  },
   /** Platz eines abwesenden Spielers übernehmen (neues Gerät, gelöschte Browserdaten). */
   seat(el) {
     dispatch((s) => G.leaveWaiting(s, app.myId));
     app.name = playerName(el.dataset.pid); // mit dem Platz auch dessen Namen übernehmen
     store.set('name', app.name);
-    $('#name').value = app.name;
     app.myId = el.dataset.pid;
-    store.set('pid', app.myId);
+    persist(); // der übernommene Platz gilt ab jetzt für diesen Raum
     app.net.pid = app.myId;
     app.net.ws?.close(); // verbindet sich sofort unter der neuen Kennung wieder
   },
@@ -930,7 +1086,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
   if (e.target.id === 'add-name') actions.add();
-  if (e.target.id === 'code') actions.join();
+  if (e.target.closest('#home')) $('#home [data-primary]')?.click();
 });
 
 setShakeHandler(doRoll);
@@ -939,6 +1095,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (app.mode) navigator.wakeLock?.request('screen').catch(() => {});
   checkVersion();
+  refreshGames();
 });
 
 // ---------- Hinweis auf eine neue Version ----------
@@ -979,15 +1136,14 @@ async function applyUpdate() {
 setInterval(checkVersion, 10 * 60 * 1000);
 checkVersion();
 
-// Start: Name und ggf. Raumcode aus dem Einladungslink vorbelegen.
-$('#name').value = app.name;
-$('#name').addEventListener('input', readName); // sofort merken, nicht erst beim Spielstart
-$('#version').textContent = `Version ${BUILD}`;
+// Start: eigene Spiele laden; mit Einladungslink gleich zur Einladung.
+document.addEventListener('input', (e) => e.target.id === 'name' && readName()); // sofort merken
+loadGames();
 function readInvite() {
   const code = location.hash.slice(1).toUpperCase();
-  invited = /^[A-Z0-9]{4,8}$/.test(code) ? code : '';
-  if (invited) $('#code').value = invited;
+  if (/^[A-Z0-9]{4,8}$/.test(code)) return openInvite(code);
   render();
+  refreshGames();
 }
 window.addEventListener('hashchange', () => !app.mode && readInvite());
 readInvite();

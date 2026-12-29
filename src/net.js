@@ -68,3 +68,27 @@ export class Net {
     this.ws?.close();
   }
 }
+
+/** Stand mehrerer Räume abfragen, ohne sie zu betreten: { CODE: { state, updated, pids } | null }, null = keine Antwort. */
+export function peek(codes) {
+  return new Promise((resolve) => {
+    let ws;
+    const finish = (rooms) => {
+      clearTimeout(timer);
+      resolve(rooms);
+      ws?.close();
+    };
+    const timer = setTimeout(() => finish(null), 5000);
+    try {
+      ws = new WebSocket(wsUrl());
+    } catch {
+      return finish(null);
+    }
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'peek', rooms: codes }));
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.t === 'peek') finish(m.rooms);
+    };
+    ws.onerror = () => finish(null);
+  });
+}

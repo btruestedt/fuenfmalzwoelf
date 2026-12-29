@@ -140,6 +140,16 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    // Startseite und Einladung: Stand mehrerer Räume ansehen, ohne sie zu betreten.
+    if (m.t === 'peek' && Array.isArray(m.rooms)) {
+      const out = {};
+      for (const c of m.rooms.slice(0, 40)) {
+        const r = typeof c === 'string' && rooms.get(c);
+        if (typeof c === 'string') out[c] = r?.state ? { state: r.state, updated: r.updated, pids: peers(r) } : null;
+      }
+      return send(ws, { t: 'peek', rooms: out });
+    }
+
     const room = ws.room;
     if (m.t === 'state' && room && m.state && typeof m.state.v === 'number') {
       // Optimistische Nebenläufigkeit: Nur der direkte Nachfolger des gespeicherten Stands

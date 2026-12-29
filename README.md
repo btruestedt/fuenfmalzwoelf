@@ -50,9 +50,11 @@ gilt beim nächsten Betreten des Raums auch im laufenden Spiel. Pro Raum ist jed
 Verlassen ist immer nur eine Pause, auch mitten in einem Spiel.
 
 - **Online:** Der Server schreibt alle Räume in `data/rooms.json` (höchstens einmal pro Sekunde und beim
-  Beenden). Räume, die 90 Tage niemand benutzt hat, werden gelöscht. Der Browser merkt sich den letzten
-  Raum und bietet auf der Startseite „Raum … fortsetzen“ an; der Einladungslink funktioniert ebenfalls weiter.
+  Beenden). Räume, die 90 Tage niemand benutzt hat, werden gelöscht. Der Einladungslink funktioniert weiter.
 - **An einem Gerät:** Der Stand liegt im `localStorage` des Browsers.
+- **Meine Spiele:** Der Browser merkt sich alle eigenen Räume und lokalen Spiele (`src/games.js`). Die Startseite
+  zeigt die drei zuletzt benutzten, „Alle Spiele“ den Rest samt beendeten. Mit der Serverabfrage `peek` sieht man
+  dort, wer gerade da ist und ob man dran ist, ohne den Raum zu betreten.
 - **Anderes Gerät oder gelöschte Browserdaten:** Wer einen laufenden Raum betritt, ohne Mitspieler zu sein,
   kann einsteigen oder den Platz eines gerade abwesenden Spielers übernehmen. Eine Benutzerverwaltung gibt
   es bewusst nicht.

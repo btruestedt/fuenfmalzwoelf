@@ -204,16 +204,6 @@ input::placeholder {
   cursor: default;
 }
 
-#resume {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-#resume:empty {
-  display: none;
-}
-
 .seg {
   display: flex;
   align-items: center;
@@ -869,14 +859,6 @@ body.busy #controls button {
   font-weight: 600;
 }
 
-#invite {
-  display: grid;
-}
-
-#invite:empty {
-  display: none;
-}
-
 /* ---------- Bewertung der Wahlmöglichkeiten (Solo) ---------- */
 
 .rates,
@@ -1043,4 +1025,90 @@ body.busy #controls button {
   border-top: 1px solid var(--line);
   color: var(--tone);
   font-weight: 600;
+}
+
+/* ---------- Startseite: Meine Spiele und Unterseiten ---------- */
+
+h3 {
+  margin: 4px 0 0;
+  color: var(--gold);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-align: left;
+}
+
+.hello {
+  margin: 0;
+  color: var(--muted);
+}
+
+.mine {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.games {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.games li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.game {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--ivory);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.game b {
+  display: block;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.game .note {
+  color: var(--gold-hi);
+}
+
+.choice {
+  padding: 11px 20px 12px;
+  border-radius: 18px;
+}
+
+.choice small {
+  display: block;
+  margin-top: 1px;
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  opacity: 0.75;
 }
