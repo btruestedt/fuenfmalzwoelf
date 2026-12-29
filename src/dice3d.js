@@ -22,6 +22,9 @@ const AXES = {
 const UP = new THREE.Vector3(0, 1, 0);
 const TRAY_SCALE = 0.62;
 const FPS = 60;
+const CANDIDATES = 3; // so viele Würfe vorausberechnen (mehr, falls alle zäh sind); gezeigt wird der schnellste
+const BUDGET = 80; // ms: Auf langsamen Geräten genügt danach jeder Wurf, der nicht zäh ist …
+const SLUGGISH = FPS * 2; // … also höchstens zwei Sekunden dauert; sonst weiter bis zum Dreifachen
 const rand = (a, b) => a + Math.random() * (b - a);
 
 function pipTexture(value) {
@@ -89,6 +92,30 @@ function feltTexture() {
 
 /** Quaternion, mit der die Seite `value` nach oben zeigt (achsenparallel). */
 const faceUpQuat = (value) => new THREE.Quaternion().setFromUnitVectors(AXES[value], UP);
+
+/**
+ * Schneidet das Ende weg, an dem sich sichtbar nichts mehr bewegt (die Physik wartet dort noch auf völlige
+ * Ruhe). Liefert die neue Bildzahl; das letzte Bild zeigt genau die Ruhelage.
+ */
+function trimRest(data, frames, n) {
+  const size = n * 7;
+  const end = (frames - 1) * size;
+  const moving = (f) => {
+    for (let i = 0; i < size; i += 7) {
+      const a = f * size + i;
+      const b = end + i;
+      const shift = Math.hypot(data[a] - data[b], data[a + 1] - data[b + 1], data[a + 2] - data[b + 2]);
+      let dot = 0;
+      for (let k = 3; k < 7; k++) dot += data[a + k] * data[b + k];
+      if (shift > 0.02 || 2 * Math.acos(Math.min(1, Math.abs(dot))) > 0.03) return true;
+    }
+    return false;
+  };
+  let last = frames - 1;
+  while (last > 0 && !moving(last - 1)) last--;
+  data.copyWithin(last * size, end, end + size);
+  return last + 1;
+}
 
 export class DiceView {
   constructor(el, { onImpact } = {}) {
@@ -257,12 +284,23 @@ export class DiceView {
     });
   }
 
+  /**
+   * Manchmal kippt ein Würfel in der Physik nur zäh über seine Kante. Deshalb aus mehreren Würfen den
+   * wählen, der am schnellsten zur Ruhe kommt. Auf die Augen hat das keinen Einfluss, sie stehen schon fest.
+   */
   simulate(n) {
+    const t0 = performance.now();
     let best = null;
+    let found = 0;
     for (let attempt = 0; attempt < 14; attempt++) {
       const sim = this.simulateOnce(n);
-      if (sim.flat) return sim;
-      best = best || sim;
+      if (sim.flat) {
+        if (!best?.flat || sim.frames < best.frames) best = sim;
+        if (++found >= CANDIDATES && best.frames <= SLUGGISH) break;
+      }
+      best ||= sim;
+      const limit = found && best.frames <= SLUGGISH ? BUDGET : BUDGET * 3;
+      if (found && performance.now() - t0 > limit) break;
     }
     return best;
   }
@@ -360,7 +398,10 @@ export class DiceView {
       if (bestDot < 0.995 || b.position.y > 0.56) flat = false;
       return bestVal;
     });
-    return { data, frames: frame, n, up, events, flat };
+    const frames = trimRest(data, frame, n);
+    // Der letzte Aufprall fällt oft genau auf das Ende: Er soll noch zu hören sein.
+    for (const e of events) e.frame = Math.min(e.frame, frames - 1);
+    return { data, frames, n, up, events, flat };
   }
 
   applyFrame(pb, f) {
